@@ -6,73 +6,113 @@
 <title>Bản đồ quy hoạch 5 tuyến đường sắt đô thị Hà Nội</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-  :root {
-    --panel-bg: #ffffff; --ink: #1c2430; --muted: #667085; --line: #e4e7ec; --accent: #0b5cad;
-  }
+  :root { --bg: #fff; --ink: #1c2430; --muted: #667085; --line: #e4e7ec; --accent: #0b5cad; --danger: #b42318; --soft: #f6f8fb; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); }
-  #app { display: flex; height: 100%; }
-  #panel {
-    width: 320px; flex: none; background: var(--panel-bg); border-right: 1px solid var(--line);
-    display: flex; flex-direction: column; overflow: hidden; z-index: 500;
-  }
-  #panel header { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
-  #panel h1 { font-size: 16px; margin: 0 0 4px; line-height: 1.3; }
-  #panel .sub { font-size: 12px; color: var(--muted); }
-  #panel .scroll { overflow-y: auto; padding: 6px 0 12px; flex: 1; }
-  .section { padding: 10px 18px; }
-  .section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
-  .row-actions { display: flex; gap: 6px; margin-bottom: 8px; }
-  button.mini {
-    font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px;
-    background: #f8f9fb; cursor: pointer; color: var(--ink);
-  }
-  button.mini:hover { border-color: #c4c9d2; background: #f0f2f5; }
-  .line-item { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; overflow: hidden; }
-  .line-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; user-select: none; }
-  .line-head input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
-  .swatch { width: 26px; height: 6px; border-radius: 3px; flex: none; }
-  .line-name { font-weight: 600; font-size: 14px; flex: 1; }
-  .line-meta { font-size: 11px; color: var(--muted); }
-  .zoom-btn { border: none; background: none; cursor: pointer; color: var(--muted); font-size: 15px; padding: 2px 4px; }
-  .zoom-btn:hover { color: var(--accent); }
-  .expand { border: none; background: none; cursor: pointer; color: var(--muted); font-size: 12px; padding: 2px 4px; }
-  .stations { display: none; padding: 4px 10px 8px 46px; font-size: 12px; columns: 2; column-gap: 8px; }
-  .line-item.open .stations { display: block; }
+  #app { display: flex; height: 100%; position: relative; background: #fff; }
+
+  /* ---------- Bảng điều khiển bên trái ---------- */
+  #panel { width: 330px; flex: none; background: var(--bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; z-index: 800; }
+  #app.panel-hidden #panel { display: none; }
+  #panel header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+  #panel h1 { font-size: 16px; margin: 0 0 3px; line-height: 1.3; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .userbar { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; flex-wrap: wrap; }
+  .userbar .who { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scroll { overflow-y: auto; flex: 1; padding: 4px 0 10px; }
+  .section { padding: 10px 16px; }
+  .section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  button { font: inherit; cursor: pointer; }
+  .btn { font-size: 13px; padding: 6px 11px; border: 1px solid #cfd4dc; border-radius: 6px; background: #fff; color: var(--ink); }
+  .btn:hover { background: var(--soft); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #094c8f; }
+  .btn.danger { color: var(--danger); border-color: #f1b5ae; }
+  .btn.small { font-size: 12px; padding: 3px 9px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.block { width: 100%; text-align: left; margin-bottom: 6px; }
+
+  .item { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; overflow: hidden; }
+  .item-head { display: flex; align-items: center; gap: 9px; padding: 7px 9px; }
+  .item-head input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex: none; }
+  .swatch { width: 24px; height: 6px; border-radius: 3px; flex: none; cursor: pointer; }
+  .swatch.area { height: 14px; width: 18px; border-radius: 3px; opacity: .8; }
+  .item-text { flex: 1; min-width: 0; cursor: pointer; }
+  .item-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item-meta { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon-btn { border: none; background: none; color: var(--muted); font-size: 15px; padding: 2px 4px; flex: none; }
+  .icon-btn:hover { color: var(--accent); }
+  .icon-btn.del:hover { color: var(--danger); }
+  .stations { display: none; padding: 2px 10px 8px 44px; font-size: 12px; columns: 2; column-gap: 8px; }
+  .item.open .stations { display: block; }
   .stations a { display: block; color: var(--ink); text-decoration: none; padding: 1px 0; }
   .stations a:hover { color: var(--accent); text-decoration: underline; }
+  .empty { font-size: 12px; color: var(--muted); padding: 2px 0 6px; }
+
   .opt { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 5px 0; cursor: pointer; }
   .opt input { accent-color: var(--accent); }
   .bases { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .base {
-    border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font-size: 12px; cursor: pointer;
-    background: #fff; text-align: left; font-family: inherit; color: var(--ink);
-  }
+  .base { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font-size: 12px; background: #fff; text-align: left; color: var(--ink); }
   .base.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; color: var(--accent); font-weight: 600; }
-  #search { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; }
-  footer { padding: 10px 18px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); line-height: 1.45; }
+  .custom-base { display: none; margin-top: 8px; gap: 6px; }
+  .custom-base.show { display: flex; }
+  input[type=text], input[type=password], input[type=number], input[type=search], textarea, select {
+    width: 100%; padding: 7px 9px; border: 1px solid #cfd4dc; border-radius: 6px; font: inherit; font-size: 13px; background: #fff; color: var(--ink); }
+  footer { padding: 9px 16px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); line-height: 1.45; }
+
+  /* ---------- Bản đồ ---------- */
   #map { flex: 1; background: #f2f2ef; }
-  #coords {
-    position: absolute; right: 10px; bottom: 26px; z-index: 600; background: rgba(255,255,255,.9);
-    border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 11px; font-variant-numeric: tabular-nums;
-  }
-  .st-label {
-    background: rgba(255,255,255,.88); border: none; box-shadow: none; font-size: 10px; font-weight: 600;
-    padding: 0 3px; border-radius: 3px; color: #222;
-  }
-  .st-label::before { display: none; }
+  #map.dark { background: #1b1b1b; }
+  #coords { position: absolute; right: 10px; bottom: 24px; z-index: 600; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .st-label { background: rgba(255,255,255,.88); border: none; box-shadow: none; font-size: 10px; font-weight: 600; padding: 0 3px; border-radius: 3px; color: #222; }
+  .st-label::before, .ov-label::before { display: none; }
+  .ov-label { background: transparent; border: none; box-shadow: none; font-size: 10px; color: #333; text-shadow: 0 0 3px #fff, 0 0 3px #fff; padding: 0; }
   .leaflet-popup-content { font-size: 13px; line-height: 1.5; }
-  .leaflet-popup-content b { font-size: 14px; }
-  #toggle-panel {
-    display: none; position: absolute; top: 10px; left: 54px; z-index: 700; padding: 7px 12px;
-    background: #fff; border: 1px solid #bbb; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer;
-  }
+  .map-btn { width: 34px; height: 34px; line-height: 34px; text-align: center; background: #fff; font-size: 17px; color: #222; display: block; text-decoration: none; }
+  .map-btn:hover { background: #f4f4f4; }
+  #preview-bar { display: none; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 900; background: #fff8e6; border: 1px solid #f5c26b; border-radius: 8px; padding: 8px 12px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.15); align-items: center; gap: 10px; flex-wrap: wrap; max-width: calc(100% - 120px); }
+  #preview-bar.show { display: flex; }
+  #toast { position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); z-index: 1200; background: #1c2430; color: #fff; padding: 9px 14px; border-radius: 8px; font-size: 13px; display: none; max-width: 90%; }
+  #toast.show { display: block; }
+  #toggle-panel { display: none; position: absolute; top: 10px; left: 56px; z-index: 700; padding: 7px 12px; background: #fff; border: 1px solid #bbb; border-radius: 6px; font-size: 13px; }
+
+  /* ---------- Hộp thoại ---------- */
+  dialog { border: none; border-radius: 12px; padding: 0; width: min(560px, 94vw); max-height: 90vh; box-shadow: 0 12px 40px rgba(0,0,0,.3); color: var(--ink); }
+  dialog::backdrop { background: rgba(20,25,35,.45); }
+  .dlg { display: flex; flex-direction: column; max-height: 90vh; }
+  .dlg h3 { margin: 0; padding: 14px 18px; font-size: 16px; border-bottom: 1px solid var(--line); }
+  .dlg .body { padding: 14px 18px; overflow-y: auto; font-size: 13px; }
+  .dlg .foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .field { margin-bottom: 12px; }
+  .field > label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .err { color: var(--danger); font-size: 13px; min-height: 18px; }
+  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 8px 0 4px; display: none; }
+  .progress.show { display: block; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .layer-pick { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 6px; }
+  .layer-pick label { display: flex; gap: 8px; align-items: center; padding: 2px 0; font-size: 12px; cursor: pointer; }
+  .layer-pick .cnt { color: var(--muted); margin-left: auto; white-space: nowrap; }
+  table.sum { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  table.sum th, table.sum td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; font-size: 12px; }
+  table.sum td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .warn { background: #fff8e6; border: 1px solid #f5d38b; border-radius: 6px; padding: 6px 9px; font-size: 12px; max-height: 120px; overflow-y: auto; margin-top: 6px; }
+  .ver { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .ver .t { flex: 1; min-width: 0; }
+  .tag { font-size: 11px; background: #e7f6ec; color: #11703a; border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+  .tag.red { background: #fde8e6; color: #b42318; }
+  .tag.yellow { background: #fff4d6; color: #8a5a00; }
+  #adm-users button { margin: 0 4px 2px 0; }
+  #adm-msg code { font-size: 15px; background: #fff; padding: 1px 6px; border-radius: 4px; user-select: all; }
+
   @media (max-width: 760px) {
-    #panel { position: absolute; left: 0; top: 0; bottom: 0; width: 86%; max-width: 330px; box-shadow: 2px 0 12px rgba(0,0,0,.2); transform: translateX(-102%); transition: transform .2s; }
+    #panel { position: absolute; left: 0; top: 0; bottom: 0; width: 88%; max-width: 340px; box-shadow: 2px 0 12px rgba(0,0,0,.2); transform: translateX(-102%); transition: transform .2s; }
     #panel.show { transform: none; }
+    #app.panel-hidden #panel { display: flex; }
     #toggle-panel { display: block; }
   }
-  @media print { #panel, #toggle-panel, #coords { display: none; } }
+  @media print { #panel, #toggle-panel, #coords, #preview-bar { display: none !important; } }
 </style>
 </head>
 <body>
@@ -81,250 +121,232 @@
     <header>
       <h1>Quy hoạch 5 tuyến đường sắt đô thị Hà Nội</h1>
       <div class="sub">Tuyến 1, 2, 8, 10, 14 · Ban Quản lý Đường sắt Đô thị Hà Nội</div>
+      <div class="userbar" id="userbar"></div>
     </header>
     <div class="scroll">
       <div class="section">
         <h2>Các tuyến</h2>
-        <div class="row-actions">
-          <button class="mini" id="all-on">Hiện tất cả</button>
-          <button class="mini" id="all-off">Ẩn tất cả</button>
-          <button class="mini" id="fit-all">Xem toàn bộ</button>
+        <div class="row">
+          <button class="btn small" id="all-on">Hiện tất cả</button>
+          <button class="btn small" id="all-off">Ẩn tất cả</button>
+          <button class="btn small" id="fit-all">Xem toàn bộ</button>
         </div>
         <div id="line-list"></div>
       </div>
+
+      <div class="section">
+        <h2>Lớp bản đồ phụ</h2>
+        <div id="overlay-list"></div>
+      </div>
+
+      <div class="section" id="manage-section" hidden>
+        <h2>Quản lý dữ liệu</h2>
+        <button class="btn block" id="btn-upload-main">⬆ Cập nhật 5 tuyến từ file DXF</button>
+        <button class="btn block" id="btn-upload-overlay">＋ Thêm lớp bản đồ phụ (DXF, GeoJSON, KML)</button>
+        <button class="btn block" id="btn-versions" hidden>🕘 Phiên bản bản đồ chính</button>
+        <button class="btn block" id="btn-admin" hidden>👥 Quản trị tài khoản và nhật ký</button>
+      </div>
+
       <div class="section">
         <h2>Hiển thị</h2>
         <label class="opt"><input type="checkbox" id="opt-stations" checked> Nhà ga</label>
         <label class="opt"><input type="checkbox" id="opt-labels" checked> Mã ga (khi phóng to)</label>
+        <label class="opt"><input type="checkbox" id="opt-ovlabels" checked> Chữ của lớp phụ (khi phóng to)</label>
       </div>
+
       <div class="section">
         <h2>Nền bản đồ</h2>
         <div class="bases" id="base-list"></div>
+        <div class="custom-base" id="custom-base">
+          <input type="text" id="custom-url" placeholder="https://…/{z}/{x}/{y}.png">
+          <button class="btn small" id="custom-apply">Áp dụng</button>
+        </div>
       </div>
+
       <div class="section">
         <h2>Tìm ga</h2>
-        <input id="search" list="station-codes" placeholder="Nhập mã ga, ví dụ S2.15">
+        <input type="search" id="search" list="station-codes" placeholder="Nhập mã ga, ví dụ S2.15">
         <datalist id="station-codes"></datalist>
       </div>
     </div>
-    <footer>
-      Nguồn hướng tuyến: bản vẽ tổng hợp <b>03122026_TH_5_tuyen</b> (03/12/2026), hệ VN-2000 Hà Nội (KTT 105°00', múi 3°), đã chuyển sang WGS84.
-      Vị trí ga lấy theo nhãn mã ga trong bản vẽ, gắn lên tim tuyến gần nhất.
-    </footer>
+    <footer id="source-info">Đang tải dữ liệu…</footer>
   </aside>
+
   <div id="map"></div>
   <button id="toggle-panel">☰ Tuyến &amp; nền</button>
   <div id="coords">—</div>
+  <div id="preview-bar">
+    <span id="preview-text">Đang xem trước</span>
+    <button class="btn small primary" id="preview-save">Lưu lên máy chủ</button>
+    <button class="btn small" id="preview-download">Tải GeoJSON về</button>
+    <button class="btn small" id="preview-cancel">Huỷ xem trước</button>
+  </div>
+  <div id="toast"></div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="data/metro.js"></script>
-<script>
-(function () {
-  'use strict';
+<!-- Đăng nhập -->
+<dialog id="dlg-login">
+  <form class="dlg" id="form-login">
+    <h3>Đăng nhập</h3>
+    <div class="body">
+      <div class="field"><label for="login-user">Tên đăng nhập</label><input type="text" id="login-user" autocomplete="username" required></div>
+      <div class="field"><label for="login-pass">Mật khẩu</label><input type="password" id="login-pass" autocomplete="current-password" required></div>
+      <div class="hint">Tài khoản do quản trị viên cấp. Lần đăng nhập đầu dùng mật khẩu tạm, trang sẽ yêu cầu đặt mật khẩu mới.</div>
+      <div class="err" id="login-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" data-close>Huỷ</button>
+      <button type="submit" class="btn primary" id="login-submit">Đăng nhập</button>
+    </div>
+  </form>
+</dialog>
 
-  // ---------- Basemap definitions ----------
-  const BASEMAPS = [
-    { id: 'osm', name: 'Bản đồ đường phố', url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-      opt: { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' } },
-    { id: 'sat', name: 'Ảnh vệ tinh', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      opt: { maxZoom: 19, attribution: 'Ảnh &copy; Esri, Maxar, Earthstar Geographics' } },
-    { id: 'light', name: 'Nền sáng', url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-      opt: { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' } },
-    { id: 'dark', name: 'Nền tối', url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-      opt: { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' } },
-    { id: 'topo', name: 'Địa hình', url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-      opt: { maxZoom: 17, attribution: '&copy; OpenStreetMap, SRTM &copy; OpenTopoMap' } },
-    { id: 'none', name: 'Không nền', url: null, opt: {} }
-  ];
+<!-- Đổi mật khẩu (bắt buộc ở lần đăng nhập đầu / sau khi được đặt lại, hoặc tự nguyện) -->
+<dialog id="dlg-password">
+  <form class="dlg" id="form-password">
+    <h3>Đổi mật khẩu</h3>
+    <div class="body">
+      <p id="pw-reason" class="hint" style="margin-top:0"></p>
+      <div class="field"><label for="pw-old">Mật khẩu hiện tại (hoặc mật khẩu tạm)</label><input type="password" id="pw-old" autocomplete="current-password" required></div>
+      <div class="field"><label for="pw-new">Mật khẩu mới</label><input type="password" id="pw-new" autocomplete="new-password" minlength="8" required>
+        <div class="hint">Ít nhất 8 ký tự, có cả chữ và số.</div></div>
+      <div class="field"><label for="pw-new2">Nhập lại mật khẩu mới</label><input type="password" id="pw-new2" autocomplete="new-password" minlength="8" required></div>
+      <div class="err" id="pw-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" id="pw-cancel">Huỷ</button>
+      <button type="submit" class="btn primary" id="pw-submit">Đổi mật khẩu</button>
+    </div>
+  </form>
+</dialog>
 
-  const data = window.METRO_DATA;
-  const LABEL_MIN_ZOOM = 13;     // station labels appear from this zoom
-  const map = L.map('map', { zoomControl: true, preferCanvas: false }).setView([21.03, 105.85], 11);
-  L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
-
-  // ---------- Basemap switching ----------
-  let currentBase = null;
-  function setBasemap(id) {
-    const def = BASEMAPS.find(b => b.id === id) || BASEMAPS[0];
-    if (currentBase) map.removeLayer(currentBase);
-    currentBase = def.url ? L.tileLayer(def.url, def.opt).addTo(map) : null;
-    if (currentBase) currentBase.bringToBack();
-    document.getElementById('map').style.background = id === 'dark' ? '#1b1b1b' : '#f2f2ef';
-    document.querySelectorAll('.base').forEach(b => b.classList.toggle('active', b.dataset.id === def.id));
-    saveState('base', def.id);
-  }
-  const baseList = document.getElementById('base-list');
-  BASEMAPS.forEach(b => {
-    const btn = document.createElement('button');
-    btn.className = 'base'; btn.dataset.id = b.id; btn.textContent = b.name;
-    btn.onclick = () => setBasemap(b.id);
-    baseList.appendChild(btn);
-  });
-
-  // ---------- Small persistence helper (remembers choices between visits) ----------
-  function saveState(key, value) {
-    try { localStorage.setItem('mrb-map-' + key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ }
-  }
-  function loadState(key, fallback) {
-    try { const v = localStorage.getItem('mrb-map-' + key); return v === null ? fallback : JSON.parse(v); }
-    catch (e) { return fallback; }
-  }
-
-  // ---------- Build one layer group per metro line ----------
-  const lines = data.metadata.lines;           // [{id,name,color}]
-  const groups = {};                            // id -> {all, track, stations, bounds, stationList}
-  const stationIndex = {};                      // code -> {latlng, line}
-  const showStations = () => document.getElementById('opt-stations').checked;
-
-  lines.forEach(ln => {
-    groups[ln.id] = { track: L.featureGroup(), stations: L.featureGroup(), stationList: [], length: 0 };
-  });
-
-  data.features.forEach(f => {
-    const p = f.properties, g = groups[p.line];
-    if (!g) return;
-    if (p.kind === 'line' || p.kind === 'gap') {
-      const latlngs = f.geometry.coordinates.map(ls => ls.map(c => [c[1], c[0]]));
-      const dashed = p.kind === 'gap';
-      // white casing under the coloured line for contrast on any basemap
-      L.polyline(latlngs, { color: '#fff', weight: 7, opacity: dashed ? 0 : 0.9, interactive: false }).addTo(g.track);
-      const pl = L.polyline(latlngs, { color: p.color, weight: 4, opacity: 0.95, dashArray: dashed ? '6 6' : null }).addTo(g.track);
-      if (p.kind === 'line') {
-        g.length += p.length_km;
-        const lineName = lines.find(l => l.id === p.line).name;
-        pl.bindPopup(`<b>${lineName}</b>${p.branch ? ' (nhánh)' : ''}<br>Chiều dài đoạn: ${p.length_km.toFixed(2)} km`);
-        pl.on('mouseover', () => pl.setStyle({ weight: 7 }));
-        pl.on('mouseout', () => pl.setStyle({ weight: 4 }));
-      }
-    } else if (p.kind === 'station') {
-      const ll = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
-      const color = lines.find(l => l.id === p.line).color;
-      const m = L.circleMarker(ll, { radius: 5, color: color, weight: 2.5, fillColor: '#fff', fillOpacity: 1 });
-      m.bindTooltip(p.code, { permanent: true, direction: 'right', offset: [6, 0], className: 'st-label' });
-      m.bindPopup(
-        `<b>Ga ${p.code}</b><br>${lines.find(l => l.id === p.line).name}<br>` +
-        `VN-2000: X = ${p.y_vn2000.toFixed(2)}, Y = ${p.x_vn2000.toFixed(2)}<br>` +
-        `WGS84: ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}<br>` +
-        `<a href="https://www.google.com/maps?q=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Mở trên Google Maps</a>`);
-      m.addTo(g.stations);
-      g.stationList.push(p.code);
-      stationIndex[p.code] = { latlng: ll, line: p.line, marker: m };
-    }
-  });
-
-  // ---------- Line visibility ----------
-  const visible = loadState('visible', Object.fromEntries(lines.map(l => [l.id, true])));
-
-  function applyVisibility() {
-    lines.forEach(ln => {
-      const g = groups[ln.id], on = visible[ln.id] !== false;
-      if (on) { g.track.addTo(map); } else { map.removeLayer(g.track); }
-      if (on && showStations()) { g.stations.addTo(map); } else { map.removeLayer(g.stations); }
-      const cb = document.querySelector(`input[data-line="${ln.id}"]`);
-      if (cb) cb.checked = on;
-    });
-    updateLabels();
-    saveState('visible', visible);
-  }
-
-  // Station labels only when zoomed in (avoids clutter) and option is on
-  function updateLabels() {
-    const show = document.getElementById('opt-labels').checked && map.getZoom() >= LABEL_MIN_ZOOM;
-    Object.values(stationIndex).forEach(s => {
-      const tt = s.marker.getTooltip();
-      if (tt) tt.setOpacity(show ? 1 : 0);
-    });
-  }
-  map.on('zoomend', updateLabels);
-
-  // Sort station codes naturally: S2.01A < S2.01 ... by number then suffix
-  function codeKey(code) {
-    const m = code.match(/^S(\d+)B?\.(\d+)?(.*)$/);
-    return m ? [code.includes('B.') ? 1 : 0, parseInt(m[2] || '0', 10), m[3]] : [9, 0, code];
-  }
-  function cmpCodes(a, b) {
-    const ka = codeKey(a), kb = codeKey(b);
-    for (let i = 0; i < 3; i++) { if (ka[i] < kb[i]) return -1; if (ka[i] > kb[i]) return 1; }
-    return 0;
-  }
-
-  // ---------- Line list in the side panel ----------
-  const list = document.getElementById('line-list');
-  lines.forEach(ln => {
-    const g = groups[ln.id];
-    const item = document.createElement('div');
-    item.className = 'line-item';
-    const codes = [...new Set(g.stationList)].sort(cmpCodes);
-    item.innerHTML = `
-      <div class="line-head">
-        <input type="checkbox" data-line="${ln.id}">
-        <span class="swatch" style="background:${ln.color}"></span>
-        <span><div class="line-name">${ln.name}</div>
-          <div class="line-meta">${g.length.toFixed(1)} km · ${codes.length} ga</div></span>
-        <span style="flex:1"></span>
-        <button class="zoom-btn" title="Phóng tới tuyến">⌖</button>
-        <button class="expand" title="Danh sách ga">▾</button>
+<!-- Quản trị tài khoản -->
+<dialog id="dlg-admin" style="width:min(980px,96vw)">
+  <div class="dlg">
+    <h3>Quản trị tài khoản</h3>
+    <div class="body">
+      <div class="row">
+        <button class="btn small primary" id="adm-tab1">Tài khoản</button>
+        <button class="btn small" id="adm-tab2">Nhật ký</button>
       </div>
-      <div class="stations">${codes.map(c => `<a href="#" data-code="${c}">${c}</a>`).join('')}</div>`;
-    const cb = item.querySelector('input');
-    cb.onchange = () => { visible[ln.id] = cb.checked; applyVisibility(); };
-    item.querySelector('.line-name').onclick = () => { cb.checked = !cb.checked; cb.onchange(); };
-    item.querySelector('.swatch').onclick = () => { cb.checked = !cb.checked; cb.onchange(); };
-    item.querySelector('.zoom-btn').onclick = () => {
-      if (!cb.checked) { cb.checked = true; cb.onchange(); }
-      map.fitBounds(g.track.getBounds(), { padding: [30, 30] });
-    };
-    item.querySelector('.expand').onclick = () => item.classList.toggle('open');
-    item.querySelectorAll('.stations a').forEach(a => a.onclick = (e) => { e.preventDefault(); gotoStation(a.dataset.code); });
-    list.appendChild(item);
-  });
+      <div id="adm-msg" class="warn" hidden></div>
+      <div id="adm-p1">
+        <form id="adm-create" class="row" style="align-items:flex-end;margin:10px 0">
+          <div style="flex:1 1 140px"><label class="hint" for="adm-ten">Tên đăng nhập</label><input type="text" id="adm-ten" required pattern="[A-Za-z0-9._\-]{3,40}" placeholder="vd: nguyenvana"></div>
+          <div style="flex:2 1 180px"><label class="hint" for="adm-hoten">Họ và tên</label><input type="text" id="adm-hoten" required></div>
+          <div style="flex:1 1 150px"><label class="hint" for="adm-vai">Vai trò</label><select id="adm-vai"><option value="bien_tap">Biên tập (tải bản đồ lên)</option><option value="quan_tri">Quản trị</option></select></div>
+          <button type="submit" class="btn primary">Tạo tài khoản</button>
+        </form>
+        <div class="scroll" style="overflow-x:auto"><table class="sum" style="min-width:760px">
+          <thead><tr><th>Tên</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th>Đăng nhập cuối</th><th>Đổi MK lúc</th><th></th></tr></thead>
+          <tbody id="adm-users"></tbody></table></div>
+      </div>
+      <div id="adm-p2" hidden>
+        <div class="scroll" style="overflow-x:auto"><table class="sum"><thead><tr><th>Thời gian</th><th>Người dùng</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
+          <tbody id="adm-log"></tbody></table></div>
+      </div>
+    </div>
+    <div class="foot"><button type="button" class="btn" data-close>Đóng</button></div>
+  </div>
+</dialog>
 
-  function setAll(on) { lines.forEach(l => visible[l.id] = on); applyVisibility(); }
-  document.getElementById('all-on').onclick = () => setAll(true);
-  document.getElementById('all-off').onclick = () => setAll(false);
+<!-- Cập nhật bản đồ chính từ DXF -->
+<dialog id="dlg-main">
+  <div class="dlg">
+    <h3>Cập nhật 5 tuyến từ file DXF</h3>
+    <div class="body">
+      <div class="field">
+        <label for="main-file">1. Chọn file DXF bản vẽ tổng hợp</label>
+        <input type="file" id="main-file" accept=".dxf">
+        <div class="hint">Trong AutoCAD: Save As → AutoCAD 2018 DXF. File được đọc ngay trên máy anh/chị, chỉ kết quả đã chuyển đổi được gửi lên.</div>
+        <div class="progress" id="main-progress"><div></div></div>
+        <div class="hint" id="main-status"></div>
+      </div>
+      <div id="main-options" hidden>
+        <div class="field">
+          <label>2. Layer chứa tim tuyến</label>
+          <input type="search" id="main-layer-filter" placeholder="Lọc tên layer…">
+          <div class="layer-pick" id="main-layers"></div>
+          <div class="hint">Mặc định: C-ROAD-CNTR-N (tuyến 1, 2, 8, 10) và RG toankhu (tuyến 14). Mã ga lấy từ chữ dạng S1.xx, S2.xx, S8.xx, S8B.xx, S10.xx, S14.xx.</div>
+        </div>
+        <div class="field">
+          <label for="main-lon0">3. Kinh tuyến trục VN-2000 (độ)</label>
+          <input type="number" id="main-lon0" value="105" step="0.25">
+          <div class="hint">Hà Nội: 105 (105°00'). Đổi chỉ khi bản vẽ dùng múi chiếu khác.</div>
+        </div>
+      </div>
+      <div id="main-result" hidden></div>
+      <div class="err" id="main-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" data-close>Đóng</button>
+      <button type="button" class="btn primary" id="main-convert" disabled>Chuyển đổi và xem trước</button>
+    </div>
+  </div>
+</dialog>
 
-  function fitVisible() {
-    const b = L.latLngBounds([]);
-    lines.forEach(l => { if (visible[l.id] !== false) b.extend(groups[l.id].track.getBounds()); });
-    if (b.isValid()) map.fitBounds(b, { padding: [20, 20] });
-  }
-  document.getElementById('fit-all').onclick = fitVisible;
-  document.getElementById('opt-stations').onchange = applyVisibility;
-  document.getElementById('opt-labels').onchange = updateLabels;
+<!-- Thêm lớp phụ -->
+<dialog id="dlg-overlay">
+  <div class="dlg">
+    <h3>Thêm lớp bản đồ phụ</h3>
+    <div class="body">
+      <div class="field">
+        <label for="ov-file">1. Chọn file (DXF, GeoJSON hoặc KML)</label>
+        <input type="file" id="ov-file" accept=".dxf,.geojson,.json,.kml">
+        <div class="hint">DXF và GeoJSON toạ độ VN-2000 được tự đổi sang WGS84.</div>
+        <div class="progress" id="ov-progress"><div></div></div>
+        <div class="hint" id="ov-status"></div>
+      </div>
+      <div class="field" id="ov-dxf-options" hidden>
+        <label>2. Chọn layer cần đưa lên</label>
+        <input type="search" id="ov-layer-filter" placeholder="Lọc tên layer…">
+        <div class="layer-pick" id="ov-layers"></div>
+        <label class="opt"><input type="checkbox" id="ov-text" checked> Lấy cả chữ (TEXT/MTEXT)</label>
+        <label class="opt"><input type="checkbox" id="ov-blocks"> Lấy cả điểm chèn block (INSERT)</label>
+      </div>
+      <div class="field"><label for="ov-name">Tên lớp</label><input type="text" id="ov-name" maxlength="120" placeholder="Ví dụ: Ranh GPMB ga ngầm Tuyến 2"></div>
+      <div class="field"><label for="ov-color">Màu hiển thị</label><input type="color" id="ov-color" value="#d9480f" style="width:60px;height:32px;padding:2px"></div>
+      <div class="field"><label for="ov-note">Ghi chú (không bắt buộc)</label><input type="text" id="ov-note" maxlength="500"></div>
+      <div class="err" id="ov-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" data-close>Đóng</button>
+      <button type="button" class="btn primary" id="ov-convert" disabled>Chuyển đổi và xem trước</button>
+    </div>
+  </div>
+</dialog>
 
-  // ---------- Station search ----------
-  const dl = document.getElementById('station-codes');
-  Object.keys(stationIndex).sort(cmpCodes).forEach(c => { const o = document.createElement('option'); o.value = c; dl.appendChild(o); });
-  function gotoStation(code) {
-    const s = stationIndex[code];
-    if (!s) return;
-    if (visible[s.line] === false) { visible[s.line] = true; applyVisibility(); }
-    if (!showStations()) { document.getElementById('opt-stations').checked = true; applyVisibility(); }
-    map.setView(s.latlng, 16);
-    s.marker.openPopup();
-    document.getElementById('panel').classList.remove('show');
-  }
-  const search = document.getElementById('search');
-  search.addEventListener('change', () => {
-    const q = search.value.trim().toUpperCase();
-    const hit = Object.keys(stationIndex).find(c => c.toUpperCase() === q) ||
-                Object.keys(stationIndex).find(c => c.toUpperCase().startsWith(q));
-    if (hit) gotoStation(hit);
-  });
+<!-- Phiên bản bản đồ chính -->
+<dialog id="dlg-versions">
+  <div class="dlg">
+    <h3>Phiên bản bản đồ chính</h3>
+    <div class="body"><div id="versions-list">Đang tải…</div><div class="err" id="ver-err"></div></div>
+    <div class="foot"><button type="button" class="btn" data-close>Đóng</button></div>
+  </div>
+</dialog>
 
-  // ---------- Mouse coordinates ----------
-  const coordsBox = document.getElementById('coords');
-  map.on('mousemove', e => { coordsBox.textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`; });
+<!-- Lưu lên máy chủ -->
+<dialog id="dlg-save">
+  <form class="dlg" id="form-save">
+    <h3 id="save-title">Lưu lên máy chủ</h3>
+    <div class="body">
+      <div class="field"><label for="save-name">Tên phiên bản / lớp</label><input type="text" id="save-name" maxlength="120" required></div>
+      <div class="field"><label for="save-note">Ghi chú</label><textarea id="save-note" rows="3" maxlength="500"></textarea></div>
+      <div class="err" id="save-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" data-close>Huỷ</button>
+      <button type="submit" class="btn primary" id="save-submit">Lưu</button>
+    </div>
+  </form>
+</dialog>
 
-  // ---------- Mobile panel toggle ----------
-  document.getElementById('toggle-panel').onclick = () => document.getElementById('panel').classList.toggle('show');
-
-  // ---------- Start ----------
-  setBasemap(loadState('base', 'light'));
-  applyVisibility();
-  fitVisible();
-})();
-</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="js/cau-hinh.js"></script>
+<script src="js/api.js"></script>
+<script src="data/metro.js"></script>
+<script src="js/vn2000.js"></script>
+<script src="js/dxf-convert.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
