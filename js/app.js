@@ -394,7 +394,10 @@
   // ======================================================================
   // 5. ĐĂNG NHẬP, ĐỔI MẬT KHẨU, QUẢN TRỊ TÀI KHOẢN (cùng cách với Metro Simulation)
   // ======================================================================
-  const VAI_TRO = { bien_tap: 'Biên tập (tải bản đồ lên)', quan_tri: 'Quản trị' };
+  // Vai trò dùng chung với Metro Simulation. Tải bản đồ lên: từ bien_tap trở lên.
+  const VAI_TRO = { xem: 'Chỉ xem và tính toán', bien_tap: 'Biên tập dữ liệu, thông số', quan_tri: 'Quản trị' };
+  const CAP = { xem: 1, bien_tap: 2, quan_tri: 3 };
+  const coQuyen = (v) => !!user && (CAP[user.vai_tro] || 0) >= CAP[v];
   let user = loadUser();        // {ten, ho_ten, vai_tro}
   let mustChange = false;       // đang buộc đổi mật khẩu
 
@@ -408,17 +411,18 @@
   function renderUserbar() {
     const bar = $('userbar');
     const logged = !!user && !mustChange;
-    $('manage-section').hidden = !logged;
-    $('btn-versions').hidden = !(logged && user.vai_tro === 'quan_tri');
-    $('btn-admin').hidden = !(logged && user.vai_tro === 'quan_tri');
+    $('manage-section').hidden = !(logged && coQuyen('bien_tap'));
+    $('btn-versions').hidden = !(logged && coQuyen('quan_tri'));
+    $('btn-admin').hidden = !(logged && coQuyen('quan_tri'));
     if (!HAS_API) { bar.innerHTML = '<span class="sub">Chế độ chỉ xem (chưa cấu hình máy chủ)</span>'; return; }
     if (user) {
-      bar.innerHTML = `<span class="who">👤 <b>${esc(user.ho_ten)}</b> <span class="sub">(${esc(VAI_TRO[user.vai_tro] || user.vai_tro)})</span></span>
-        <button class="btn small" id="btn-chpw">Đổi mật khẩu</button><button class="btn small" id="btn-logout">Đăng xuất</button>`;
+      bar.innerHTML = `<span class="who">👤 <b>${esc(user.ho_ten || user.ten)}</b> <span class="sub">(${esc(VAI_TRO[user.vai_tro] || user.vai_tro)})</span></span>
+        <button class="btn small" id="btn-chpw">Đổi mật khẩu</button><button class="btn small" id="btn-logout">Đăng xuất</button>` +
+        (coQuyen('bien_tap') ? '' : '<span class="sub">Tài khoản "chỉ xem": không tải bản đồ lên được.</span>');
       $('btn-logout').onclick = async () => { goi('dang_xuat').catch(() => {}); setUser(null); toast('Đã đăng xuất.'); };
       $('btn-chpw').onclick = () => openPassword(false);
     } else {
-      bar.innerHTML = '<span class="who sub">Đăng nhập để tải bản đồ lên</span><button class="btn small primary" id="btn-login">Đăng nhập</button>';
+      bar.innerHTML = '<span class="who sub">Đăng nhập bằng tài khoản Metro Simulation để tải bản đồ lên</span><button class="btn small primary" id="btn-login">Đăng nhập</button>';
       $('btn-login').onclick = () => { $('login-err').textContent = ''; $('dlg-login').showModal(); $('login-user').focus(); };
     }
   }
@@ -430,13 +434,14 @@
     try {
       const j = await API.goi('dang_nhap', { ten: $('login-user').value.trim(), mat_khau: pass },
         { bao: (k, n) => { $('login-err').textContent = `Đường truyền tới Google trục trặc, đang thử lại lần ${k}/${n}…`; } });
+      if (!j.token) throw new Error('Máy chủ tài khoản trả lời nhưng thiếu mã phiên. Thử lại.');
       API.datToken(j.token);
       mustChange = !!j.phai_doi_mk;
       setUser(j.nguoi_dung);
       $('login-pass').value = '';
       $('dlg-login').close();
       if (mustChange) openPassword(true, pass);
-      else toast('Xin chào ' + j.nguoi_dung.ho_ten + '.');
+      else toast('Xin chào ' + (j.nguoi_dung.ho_ten || j.nguoi_dung.ten) + '.');
     } catch (err) {
       $('login-err').textContent = err.message;
     } finally { btn.disabled = false; }
@@ -483,11 +488,14 @@
   async function checkSession() {
     if (!HAS_API || !API.token()) { if (user) setUser(null); return; }
     try {
+      // Máy chủ kho bản đồ hỏi lại máy chủ Metro Simulation: phiên còn hiệu lực không, vai trò gì
       const j = await API.goi('toi');
-      mustChange = !!j.phai_doi_mk;
+      mustChange = false;
       setUser(j.nguoi_dung);
-      if (mustChange) openPassword(true);
-    } catch (e) { if (e.ma === 'PHIEN') setUser(null); }
+    } catch (e) {
+      if (e.ma === 'PHIEN') setUser(null);
+      else if (e.ma === 'PHAI_DOI_MK') { if (!user) user = { ten: '', ho_ten: '', vai_tro: 'xem' }; openPassword(true); }
+    }
   }
 
   // ---- Hộp quản trị tài khoản (chỉ quản trị; máy chủ kiểm tra lại quyền ở mọi thao tác) ----
@@ -496,12 +504,11 @@
     b.style.background = isErr ? '#fde8e6' : ''; b.style.borderColor = isErr ? '#f1b5ae' : '';
   }
   function admTab(i) {
-    $('adm-p1').hidden = i !== 1; $('adm-p2').hidden = i !== 2;
-    $('adm-tab1').classList.toggle('primary', i === 1); $('adm-tab2').classList.toggle('primary', i === 2);
+    [1, 2, 3].forEach(k => { $('adm-p' + k).hidden = i !== k; $('adm-tab' + k).classList.toggle('primary', i === k); });
     if (i === 2) loadLog();
+    if (i === 3) loadMapLog();
   }
-  $('adm-tab1').onclick = () => admTab(1);
-  $('adm-tab2').onclick = () => admTab(2);
+  [1, 2, 3].forEach(k => { $('adm-tab' + k).onclick = () => admTab(k); });
   $('btn-admin').onclick = () => { admMsg(''); admTab(1); $('dlg-admin').showModal(); loadUsers(); };
 
   async function loadUsers() {
@@ -510,9 +517,10 @@
     try {
       const j = await goi('ds_nguoi_dung');
       tb.innerHTML = j.nguoi_dung.map(n => {
+        const doiMk = String(n.phai_doi_mk).toUpperCase() === 'TRUE';
         const tt = n.trang_thai === 'khoa' ? '<span class="tag red">Đã khoá</span>'
           : n.tam_khoa ? '<span class="tag yellow">Tạm khoá</span>'
-          : n.phai_doi_mk ? '<span class="tag yellow">Chờ đổi mật khẩu</span>' : '<span class="tag">Hoạt động</span>';
+          : doiMk ? '<span class="tag yellow">Chờ đổi mật khẩu</span>' : '<span class="tag">Hoạt động</span>';
         const minh = user && n.ten === user.ten;
         return `<tr data-ten="${esc(n.ten)}"><td><b>${esc(n.ten)}</b></td><td>${esc(n.ho_ten)}</td>
           <td><select data-hd="vai" ${minh ? 'disabled title="Không tự đổi vai trò của mình"' : ''}>${Object.keys(VAI_TRO).map(k => `<option value="${k}" ${k === n.vai_tro ? 'selected' : ''}>${VAI_TRO[k]}</option>`).join('')}</select></td>
@@ -523,13 +531,17 @@
     } catch (e) { tb.innerHTML = ''; admMsg(esc(e.message), true); }
   }
 
-  async function loadLog() {
-    const tb = $('adm-log');
-    tb.innerHTML = '<tr><td colspan="4">Đang tải…</td></tr>';
+  /** Nhật ký tài khoản: lấy từ máy chủ Metro Simulation (số cột theo máy chủ đó). */
+  async function loadLog() { await fillLog('adm-log', 'nhat_ky'); }
+  /** Nhật ký bản đồ: tải lên, xoá, chọn phiên bản — lấy từ máy chủ kho bản đồ. */
+  async function loadMapLog() { await fillLog('adm-maplog', 'nhat_ky_ban_do'); }
+  async function fillLog(tbodyId, hd) {
+    const tb = $(tbodyId);
+    tb.innerHTML = '<tr><td>Đang tải…</td></tr>';
     try {
-      const j = await goi('nhat_ky', { so_dong: 200 });
-      tb.innerHTML = j.dong.map(d => '<tr>' + d.map(x => `<td>${esc(x)}</td>`).join('') + '</tr>').join('') || '<tr><td colspan="4">Chưa có nhật ký.</td></tr>';
-    } catch (e) { tb.innerHTML = `<tr><td colspan="4">${esc(e.message)}</td></tr>`; }
+      const j = await goi(hd, { so_dong: 200 });
+      tb.innerHTML = (j.dong || []).map(d => '<tr>' + d.map(x => `<td>${esc(x)}</td>`).join('') + '</tr>').join('') || '<tr><td>Chưa có nhật ký.</td></tr>';
+    } catch (e) { tb.innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
   }
 
   $('adm-users').addEventListener('change', async (e) => {

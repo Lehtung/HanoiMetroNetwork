@@ -1,91 +1,67 @@
 /**
- * MÁY CHỦ GOOGLE APPS SCRIPT — BẢN ĐỒ QUY HOẠCH 5 TUYẾN ĐSĐT HÀ NỘI
+ * MÁY CHỦ KHO BẢN ĐỒ — BẢN ĐỒ QUY HOẠCH 5 TUYẾN ĐSĐT HÀ NỘI
  * ---------------------------------------------------------------------------
- * Gắn vào Google Sheet quản lý (Tiện ích mở rộng → Apps Script), triển khai thành "Ứng dụng web".
- * Cách lưu và quản lý mật khẩu giống app Metro Simulation:
- *   - Mật khẩu chỉ lưu dạng băm SHA-256 nhiều vòng + muối riêng (cột mk_bam, muoi), không lưu bản rõ.
- *   - Quản trị viên tạo tài khoản / đặt lại mật khẩu ngay trên trang web: máy chủ sinh MẬT KHẨU TẠM,
- *     chỉ hiện một lần; người dùng BẮT BUỘC đổi mật khẩu ở lần đăng nhập tiếp theo.
- *   - Sai mật khẩu 5 lần → tạm khoá 15 phút. Quản trị viên khoá / mở khoá, đổi vai trò.
- *   - Phiên đăng nhập là mã ngẫu nhiên giữ 8 giờ trong bộ nhớ đệm của máy chủ.
- *   - Mọi thao tác ghi nhật ký vào tab NhatKy.
+ * Gắn vào một Google Sheet (Tiện ích mở rộng → Apps Script), triển khai thành "Ứng dụng web".
  *
- * Giao thức: POST, thân là chuỗi JSON {hd, token, _n, ...}; trả {ok:true, ...} hoặc {ok:false, ma, loi}.
- * Ai cũng XEM được bản đồ (hd = ds_lop, tai_lop); tải lên và quản trị cần đăng nhập.
+ * TÀI KHOẢN DÙNG CHUNG VỚI PHẦN MỀM METRO SIMULATION:
+ *   - Máy chủ này KHÔNG lưu tài khoản hay mật khẩu. Trang bản đồ đăng nhập, đổi mật khẩu, quản trị tài khoản
+ *     bằng cách gọi thẳng máy chủ Apps Script của Metro Simulation (cùng mã phiên, cùng vai trò).
+ *   - Khi có thao tác ghi (tải lên, xoá, chọn phiên bản), máy chủ này hỏi máy chủ Metro Simulation
+ *     (hành động khoi_dong) xem mã phiên còn hiệu lực không và người đó có vai trò gì;
+ *     kết quả được nhớ 10 phút để không hỏi lại liên tục.
+ *   - Vai trò (theo Metro Simulation): xem → chỉ xem; bien_tap → tải bản đồ lên, xoá lớp mình tải;
+ *     quan_tri → mọi việc + xoá mọi lớp, chọn phiên bản bản đồ chính, xem nhật ký bản đồ.
+ *
+ * Giao thức giống Metro Simulation: POST, thân là chuỗi JSON {hd, token, _n, ...};
+ * trả {ok:true, ...} hoặc {ok:false, ma, loi}. Ai cũng XEM được bản đồ (ds_lop, tai_lop).
  */
 
 // ============================ CẤU HÌNH ============================
-const PHIEN_BAN = '1.0.0';
-const TAB_NGUOI_DUNG = 'NguoiDung';
+/** Địa chỉ Ứng dụng web của máy chủ Metro Simulation (lấy từ js/khung/cau-hinh.js của Metro Simulation).
+ *  Khi Metro Simulation đổi địa chỉ triển khai thì sửa dòng này rồi triển khai lại. */
+const METRO_API_URL = 'https://script.google.com/macros/s/AKfycbxYPn814r58wJ7-IlS0HBRNqX2u6V5KLAieK8jotSPCTHadPLnXLjJSjWuKmBEvSV2h/exec';
+const PHIEN_BAN = '2.0.0';
 const TAB_LOP = 'LopBanDo';
 const TAB_NHAT_KY = 'NhatKy';
 const TEN_THU_MUC = 'MRB_BanDo_DuLieu';
-const GIO_PHIEN = 8;
-const SO_LAN_SAI_TOI_DA = 5;
-const PHUT_TAM_KHOA = 15;
-const VONG_BAM = 1000;
-const DO_DAI_MK_TOI_THIEU = 8;
+const PHUT_NHO_PHIEN = 10;          // nhớ kết quả kiểm tra phiên 10 phút
+const CAP = { xem: 1, bien_tap: 2, quan_tri: 3 };
 
-const COT_ND = ['ten', 'ho_ten', 'vai_tro', 'trang_thai', 'phai_doi_mk', 'mk_bam', 'muoi',
-  'dang_nhap_cuoi', 'doi_mk_luc', 'so_lan_sai', 'khoa_den', 'tao_luc', 'tao_boi'];
 const COT_LOP = ['id', 'loai', 'ten', 'mau', 'file_id', 'kich_thuoc_kb', 'nguoi_tai', 'thoi_gian', 'trang_thai', 'ghi_chu'];
 const COT_NK = ['thoi_gian', 'ten', 'hanh_dong', 'chi_tiet'];
-const VAI_TRO = { bien_tap: 'Biên tập (tải bản đồ lên)', quan_tri: 'Quản trị' };
 
-/** Hành động không cần đăng nhập. */
-const CONG_KHAI = { ds_lop: 1, tai_lop: 1, dang_nhap: 1 };
-/** Hành động được phép khi đang buộc đổi mật khẩu. */
-const KHI_PHAI_DOI_MK = { doi_mat_khau: 1, dang_xuat: 1, toi: 1 };
-/** Hành động chỉ dành cho quản trị. */
-const CHI_QUAN_TRI = { ds_nguoi_dung: 1, tao_nguoi_dung: 1, dat_lai_mat_khau: 1, cap_nhat_nguoi_dung: 1, nhat_ky: 1, ds_phien_ban: 1, dung_phien_ban: 1 };
+/** Quyền tối thiểu cho từng hành động (0 = không cần đăng nhập). */
+const QUYEN = { ds_lop: 0, tai_lop: 0, toi: 1, tai_len: 2, xoa_lop: 2, ds_phien_ban: 3, dung_phien_ban: 3, nhat_ky_ban_do: 3 };
 
 // ============================ MENU TRONG GOOGLE SHEET ============================
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Bản đồ MRB')
     .addItem('1. Khởi tạo bảng tính', 'khoiTaoBangTinh')
-    .addItem('2. Tạo tài khoản quản trị', 'taoQuanTriTuBangTinh')
-    .addItem('Đặt lại mật khẩu cho tài khoản đang chọn', 'datLaiMatKhauTuBangTinh')
+    .addItem('2. Kiểm tra kết nối máy chủ Metro Simulation', 'kiemTraKetNoiMetro')
     .addItem('Mở thư mục lưu dữ liệu bản đồ', 'moThuMucDuLieu')
     .addToUi();
 }
 
-/** Tạo 3 tab và thư mục Drive. Chạy lại không mất dữ liệu. */
+/** Tạo 2 tab và thư mục Drive. Chạy lại không mất dữ liệu. */
 function khoiTaoBangTinh() {
   const ss = SpreadsheetApp.getActive();
-  const nd = damBaoTab_(ss, TAB_NGUOI_DUNG, COT_ND);
   damBaoTab_(ss, TAB_LOP, COT_LOP);
   damBaoTab_(ss, TAB_NHAT_KY, COT_NK);
-  nd.hideColumns(COT_ND.indexOf('mk_bam') + 1, 2);   // ẩn cột băm và muối
   layThuMuc_();
-  SpreadsheetApp.getUi().alert('Đã khởi tạo xong.\n\nTiếp theo: menu Bản đồ MRB → 2. Tạo tài khoản quản trị.');
+  SpreadsheetApp.getUi().alert('Đã khởi tạo xong.\n\nTiếp theo: menu Bản đồ MRB → 2. Kiểm tra kết nối máy chủ Metro Simulation.');
 }
 
-/** Tạo tài khoản quản trị đầu tiên ngay trong bảng tính (các tài khoản sau tạo trên trang web). */
-function taoQuanTriTuBangTinh() {
+/** Gọi trang kiểm tra (doGet) của máy chủ Metro Simulation để chắc chắn địa chỉ đúng. */
+function kiemTraKetNoiMetro() {
   const ui = SpreadsheetApp.getUi();
-  const a = ui.prompt('Tạo tài khoản quản trị', 'Tên đăng nhập (chữ thường, không dấu, ví dụ: tunglh):', ui.ButtonSet.OK_CANCEL);
-  if (a.getSelectedButton() !== ui.Button.OK) return;
-  const b = ui.prompt('Tạo tài khoản quản trị', 'Họ và tên:', ui.ButtonSet.OK_CANCEL);
-  if (b.getSelectedButton() !== ui.Button.OK) return;
   try {
-    const kq = taoNguoiDung_({ ten: 'bang_tinh' }, { ten: a.getResponseText(), ho_ten: b.getResponseText(), vai_tro: 'quan_tri' });
-    ui.alert('Đã tạo tài khoản "' + kq.ten + '".\n\nMật khẩu tạm: ' + kq.mat_khau_tam +
-      '\n\nMật khẩu này chỉ hiện MỘT LẦN. Đăng nhập trang bản đồ bằng mật khẩu tạm, trang sẽ yêu cầu đặt mật khẩu mới.');
-  } catch (e) { ui.alert('Lỗi: ' + e.message); }
-}
-
-/** Đặt lại mật khẩu cho dòng đang chọn ở tab NguoiDung (dùng khi quản trị viên quên mật khẩu). */
-function datLaiMatKhauTuBangTinh() {
-  const ui = SpreadsheetApp.getUi();
-  const sh = SpreadsheetApp.getActiveSheet();
-  if (sh.getName() !== TAB_NGUOI_DUNG || sh.getActiveRange().getRow() < 2) { ui.alert('Hãy chọn một dòng tài khoản ở tab ' + TAB_NGUOI_DUNG + '.'); return; }
-  const ten = String(sh.getRange(sh.getActiveRange().getRow(), 1).getValue()).trim();
-  if (ui.alert('Đặt lại mật khẩu cho "' + ten + '"?', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
-  try {
-    const kq = datLaiMatKhau_({ ten: 'bang_tinh' }, { ten: ten });
-    ui.alert('Mật khẩu tạm của "' + kq.ten + '": ' + kq.mat_khau_tam + '\n\nChỉ hiện một lần; người dùng phải đổi ở lần đăng nhập tới.');
-  } catch (e) { ui.alert('Lỗi: ' + e.message); }
+    const r = UrlFetchApp.fetch(METRO_API_URL, { muteHttpExceptions: true, followRedirects: true });
+    const j = JSON.parse(r.getContentText());
+    ui.alert('Kết nối được máy chủ Metro Simulation.\n\nỨng dụng: ' + (j.ung_dung || '?') + '\nBản: ' + (j.ban || '?'));
+  } catch (e) {
+    ui.alert('Không kết nối được máy chủ Metro Simulation.\n\nKiểm tra dòng METRO_API_URL ở đầu mã.\nChi tiết: ' + e.message);
+  }
 }
 
 function moThuMucDuLieu() {
@@ -97,7 +73,8 @@ function moThuMucDuLieu() {
 
 /** GET: trang kiểm tra máy chủ (mở địa chỉ …/exec trên trình duyệt để xem). */
 function doGet() {
-  return traJson_({ ok: true, ung_dung: 'Bản đồ quy hoạch 5 tuyến ĐSĐT Hà Nội', ban: PHIEN_BAN, thoi_gian: new Date().toISOString() });
+  return traJson_({ ok: true, ung_dung: 'Kho bản đồ quy hoạch 5 tuyến ĐSĐT Hà Nội', ban: PHIEN_BAN,
+    tai_khoan: 'dùng chung Metro Simulation', thoi_gian: new Date().toISOString() });
 }
 
 function doPost(e) {
@@ -106,11 +83,13 @@ function doPost(e) {
   catch (err) { return traJson_({ ok: false, ma: 'DU_LIEU', loi: 'Dữ liệu gửi lên không đọc được.' }); }
   try {
     const hd = String(yc.hd || '');
+    if (!(hd in QUYEN)) throw loi_('DU_LIEU', 'Thao tác không hợp lệ: ' + hd);
     let nd = null;
-    if (!CONG_KHAI[hd]) {
-      nd = kiemTraPhien_(yc.token);
-      if (nd.phai_doi_mk && !KHI_PHAI_DOI_MK[hd]) throw loi_('PHAI_DOI_MK', 'Cần đổi mật khẩu trước khi tiếp tục.');
-      if (CHI_QUAN_TRI[hd] && nd.vai_tro !== 'quan_tri') throw loi_('QUYEN', 'Chỉ quản trị viên được làm thao tác này.');
+    if (QUYEN[hd] > 0) {
+      nd = xacThuc_(yc.token);
+      if ((CAP[nd.vai_tro] || 0) < QUYEN[hd]) {
+        throw loi_('QUYEN', QUYEN[hd] >= 3 ? 'Chỉ quản trị viên được làm thao tác này.' : 'Tài khoản "chỉ xem" không tải bản đồ lên được.');
+      }
     }
     const kq = xuLy_(hd, yc, nd);
     if (kq && kq.__text) return ContentService.createTextOutput(kq.__text).setMimeType(ContentService.MimeType.JSON);
@@ -122,186 +101,55 @@ function doPost(e) {
 
 function xuLy_(hd, yc, nd) {
   switch (hd) {
-    // --- công khai ---
     case 'ds_lop': return dsLop_();
     case 'tai_lop': return taiLop_(yc.id);
-    case 'dang_nhap': return dangNhap_(yc.ten, yc.mat_khau);
-    // --- người dùng đã đăng nhập ---
-    case 'toi': return { nguoi_dung: congKhai_(nd), phai_doi_mk: nd.phai_doi_mk };
-    case 'dang_xuat': CacheService.getScriptCache().remove('phien_' + yc.token); ghiNhatKy_(nd.ten, 'dang_xuat', ''); return {};
-    case 'doi_mat_khau': return doiMatKhau_(nd, yc.mat_khau_cu, yc.mat_khau_moi);
-    case 'tai_len': yeuCauBienTap_(nd); return taiLen_(nd, yc);
-    case 'xoa_lop': yeuCauBienTap_(nd); return xoaLop_(nd, yc.id);
-    // --- quản trị ---
+    case 'toi': return { nguoi_dung: nd };
+    case 'tai_len': return taiLen_(nd, yc);
+    case 'xoa_lop': return xoaLop_(nd, yc.id);
     case 'ds_phien_ban': return dsPhienBan_();
     case 'dung_phien_ban': return dungPhienBan_(nd, yc.id);
-    case 'ds_nguoi_dung': return dsNguoiDung_();
-    case 'tao_nguoi_dung': return taoNguoiDung_(nd, yc);
-    case 'dat_lai_mat_khau': return datLaiMatKhau_(nd, yc);
-    case 'cap_nhat_nguoi_dung': return capNhatNguoiDung_(nd, yc);
-    case 'nhat_ky': return nhatKy_(yc.so_dong);
-    default: throw loi_('DU_LIEU', 'Thao tác không hợp lệ: ' + hd);
+    case 'nhat_ky_ban_do': return nhatKy_(yc.so_dong);
   }
 }
 
-// ============================ ĐĂNG NHẬP VÀ PHIÊN ============================
+// ============================ XÁC THỰC QUA METRO SIMULATION ============================
 
-function dangNhap_(ten, matKhau) {
-  ten = chuanTen_(ten);
-  if (!ten || !matKhau) throw loi_('DANG_NHAP', 'Nhập tên đăng nhập và mật khẩu.');
-  const nd = timNguoiDung_(ten);
-  const sai = () => loi_('DANG_NHAP', 'Tên đăng nhập hoặc mật khẩu không đúng.');
-  if (!nd) { ghiNhatKy_(ten, 'dang_nhap_loi', 'không có tài khoản'); throw sai(); }
-  if (nd.trang_thai === 'khoa') throw loi_('DANG_NHAP', 'Tài khoản đã bị khoá. Liên hệ quản trị viên.');
-  if (nd.khoa_den && nd.khoa_den > new Date()) {
-    throw loi_('DANG_NHAP', 'Tài khoản tạm khoá do nhập sai nhiều lần. Thử lại sau ' + Math.ceil((nd.khoa_den - new Date()) / 60000) + ' phút.');
-  }
-  if (bamMatKhau_(String(matKhau), nd.muoi) !== nd.mk_bam) {
-    const soLan = (Number(nd.so_lan_sai) || 0) + 1;
-    ghiO_(nd, 'so_lan_sai', soLan >= SO_LAN_SAI_TOI_DA ? 0 : soLan);
-    if (soLan >= SO_LAN_SAI_TOI_DA) ghiO_(nd, 'khoa_den', new Date(Date.now() + PHUT_TAM_KHOA * 60000));
-    ghiNhatKy_(ten, 'dang_nhap_loi', 'sai mật khẩu lần ' + soLan);
-    throw sai();
-  }
-  ghiO_(nd, 'so_lan_sai', 0); ghiO_(nd, 'khoa_den', ''); ghiO_(nd, 'dang_nhap_cuoi', new Date());
-  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
-  CacheService.getScriptCache().put('phien_' + token, nd.ten, GIO_PHIEN * 3600);
-  ghiNhatKy_(ten, 'dang_nhap', '');
-  return { token: token, nguoi_dung: congKhai_(nd), phai_doi_mk: nd.phai_doi_mk };
-}
+/**
+ * Hỏi máy chủ Metro Simulation: mã phiên này của ai, vai trò gì.
+ * Dùng hành động khoi_dong (Metro trả lỗi PHIEN nếu phiên hết hạn / tài khoản bị khoá,
+ * PHAI_DOI_MK nếu người dùng chưa đổi mật khẩu tạm). Kết quả hợp lệ được nhớ PHUT_NHO_PHIEN phút.
+ */
+function xacThuc_(token) {
+  token = String(token || '');
+  if (!/^\S{8,500}$/.test(token)) throw loi_('PHIEN', 'Chưa đăng nhập hoặc phiên đã hết hạn. Vui lòng đăng nhập lại.');
+  const cache = CacheService.getScriptCache();
+  const khoa = 'xt_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  const nho = cache.get(khoa);
+  if (nho) return JSON.parse(nho);
 
-/** Phiên hợp lệ → thông tin người dùng mới nhất từ bảng (khoá giữa chừng thì phiên mất hiệu lực ngay). */
-function kiemTraPhien_(token) {
-  const ten = token && CacheService.getScriptCache().get('phien_' + token);
-  if (!ten) throw loi_('PHIEN', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-  const nd = timNguoiDung_(ten);
-  if (!nd || nd.trang_thai === 'khoa') {
-    CacheService.getScriptCache().remove('phien_' + token);
-    throw loi_('PHIEN', 'Tài khoản đã bị khoá hoặc không còn tồn tại.');
+  let j;
+  try {
+    const r = UrlFetchApp.fetch(METRO_API_URL, {
+      method: 'post', contentType: 'text/plain', muteHttpExceptions: true, followRedirects: true,
+      payload: JSON.stringify({ hd: 'khoi_dong', token: token, _n: Utilities.getUuid() })
+    });
+    j = JSON.parse(r.getContentText());
+  } catch (e) {
+    throw loi_('MAY_CHU_TK', 'Không kiểm tra được tài khoản với máy chủ Metro Simulation. Thử lại sau ít phút.');
   }
+  if (!j || !j.ok) {
+    if (j && j.ma === 'PHAI_DOI_MK') throw loi_('PHAI_DOI_MK', 'Cần đổi mật khẩu trước khi tiếp tục.');
+    if (j && j.ma === 'PHIEN') throw loi_('PHIEN', j.loi || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    throw loi_('MAY_CHU_TK', 'Máy chủ Metro Simulation báo lỗi: ' + ((j && j.loi) || 'không rõ'));
+  }
+  const n = j.nguoi_dung || {};
+  if (!n.ten) throw loi_('MAY_CHU_TK', 'Máy chủ Metro Simulation không trả thông tin người dùng.');
+  const nd = { ten: String(n.ten), ho_ten: String(n.ho_ten || n.ten), vai_tro: String(n.vai_tro || 'xem') };
+  cache.put(khoa, JSON.stringify(nd), PHUT_NHO_PHIEN * 60);
   return nd;
 }
 
-function doiMatKhau_(nd, cu, moi) {
-  moi = String(moi || '');
-  if (bamMatKhau_(String(cu || ''), nd.muoi) !== nd.mk_bam) throw loi_('DU_LIEU', 'Mật khẩu hiện tại không đúng.');
-  kiemTraDoManh_(moi);
-  if (moi === String(cu)) throw loi_('DU_LIEU', 'Mật khẩu mới phải khác mật khẩu cũ.');
-  datMatKhau_(nd, moi, false);
-  ghiNhatKy_(nd.ten, 'doi_mat_khau', '');
-  return { nguoi_dung: congKhai_(nd), phai_doi_mk: false };
-}
-
-function kiemTraDoManh_(mk) {
-  if (mk.length < DO_DAI_MK_TOI_THIEU) throw loi_('DU_LIEU', 'Mật khẩu mới cần ít nhất ' + DO_DAI_MK_TOI_THIEU + ' ký tự.');
-  if (!/[A-Za-z]/.test(mk) || !/\d/.test(mk)) throw loi_('DU_LIEU', 'Mật khẩu mới cần có cả chữ và số.');
-}
-
-function datMatKhau_(nd, mk, phaiDoi) {
-  const muoi = Utilities.getUuid();
-  ghiO_(nd, 'muoi', muoi);
-  ghiO_(nd, 'mk_bam', bamMatKhau_(mk, muoi));
-  ghiO_(nd, 'phai_doi_mk', phaiDoi);
-  ghiO_(nd, 'doi_mk_luc', phaiDoi ? '' : new Date());
-  ghiO_(nd, 'so_lan_sai', 0);
-  ghiO_(nd, 'khoa_den', '');
-}
-
-/** SHA-256 lặp nhiều vòng với muối riêng của từng tài khoản. */
-function bamMatKhau_(mk, muoi) {
-  let h = String(muoi) + ':' + mk;
-  for (let i = 0; i < VONG_BAM; i++) {
-    const b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h, Utilities.Charset.UTF_8);
-    h = b.map(x => ('0' + (x & 0xff).toString(16)).slice(-2)).join('');
-  }
-  return h;
-}
-
-/** Mật khẩu tạm 10 ký tự, bỏ các ký tự dễ nhầm (0/O, 1/l/I). */
-function sinhMatKhauTam_() {
-  const chu = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ', so = '23456789';
-  const tat = chu + so;
-  const ngauNhien = (s) => s.charAt(Math.floor(Math.random() * s.length));
-  let mk = ngauNhien(chu) + ngauNhien(so);
-  for (let i = 0; i < 8; i++) mk += ngauNhien(tat);
-  return mk.split('').sort(() => Math.random() - 0.5).join('');
-}
-
-// ============================ QUẢN TRỊ TÀI KHOẢN ============================
-
-function dsNguoiDung_() {
-  const bay = new Date();
-  return {
-    nguoi_dung: docNguoiDung_().map(n => ({
-      ten: n.ten, ho_ten: n.ho_ten, vai_tro: n.vai_tro, trang_thai: n.trang_thai,
-      phai_doi_mk: n.phai_doi_mk, tam_khoa: !!(n.khoa_den && n.khoa_den > bay),
-      dang_nhap_cuoi: dinhDangNgay_(n.dang_nhap_cuoi), doi_mk_luc: dinhDangNgay_(n.doi_mk_luc)
-    }))
-  };
-}
-
-function taoNguoiDung_(qt, yc) {
-  const ten = chuanTen_(yc.ten);
-  if (!/^[a-z0-9._-]{3,40}$/.test(ten)) throw loi_('DU_LIEU', 'Tên đăng nhập 3–40 ký tự: chữ thường không dấu, số, dấu chấm, gạch.');
-  if (!VAI_TRO[yc.vai_tro]) throw loi_('DU_LIEU', 'Vai trò không hợp lệ.');
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
-  try {
-    if (timNguoiDung_(ten)) throw loi_('DU_LIEU', 'Tên đăng nhập "' + ten + '" đã có.');
-    const sh = SpreadsheetApp.getActive().getSheetByName(TAB_NGUOI_DUNG);
-    const dong = COT_ND.map(c => ({ ten: ten, ho_ten: String(yc.ho_ten || ten).trim(), vai_tro: yc.vai_tro, trang_thai: 'hoat_dong',
-      phai_doi_mk: true, so_lan_sai: 0, tao_luc: new Date(), tao_boi: qt.ten })[c] ?? '');
-    sh.appendRow(dong);
-    const nd = timNguoiDung_(ten);
-    const mk = sinhMatKhauTam_();
-    datMatKhau_(nd, mk, true);
-    ghiNhatKy_(qt.ten, 'tao_nguoi_dung', ten + ' (' + yc.vai_tro + ')');
-    return { ten: ten, mat_khau_tam: mk };
-  } finally { lock.releaseLock(); }
-}
-
-function datLaiMatKhau_(qt, yc) {
-  const nd = timNguoiDung_(chuanTen_(yc.ten));
-  if (!nd) throw loi_('DU_LIEU', 'Không tìm thấy tài khoản.');
-  const mk = sinhMatKhauTam_();
-  datMatKhau_(nd, mk, true);
-  ghiNhatKy_(qt.ten, 'dat_lai_mat_khau', nd.ten);
-  return { ten: nd.ten, mat_khau_tam: mk };
-}
-
-function capNhatNguoiDung_(qt, yc) {
-  const nd = timNguoiDung_(chuanTen_(yc.ten));
-  if (!nd) throw loi_('DU_LIEU', 'Không tìm thấy tài khoản.');
-  const minh = nd.ten === qt.ten;
-  if (yc.vai_tro !== undefined) {
-    if (!VAI_TRO[yc.vai_tro]) throw loi_('DU_LIEU', 'Vai trò không hợp lệ.');
-    if (minh && yc.vai_tro !== 'quan_tri') throw loi_('DU_LIEU', 'Không tự hạ quyền quản trị của chính mình.');
-    ghiO_(nd, 'vai_tro', yc.vai_tro);
-    ghiNhatKy_(qt.ten, 'doi_vai_tro', nd.ten + ' → ' + yc.vai_tro);
-  }
-  if (yc.trang_thai !== undefined) {
-    if (['hoat_dong', 'khoa'].indexOf(yc.trang_thai) < 0) throw loi_('DU_LIEU', 'Trạng thái không hợp lệ.');
-    if (minh && yc.trang_thai === 'khoa') throw loi_('DU_LIEU', 'Không tự khoá tài khoản của chính mình.');
-    ghiO_(nd, 'trang_thai', yc.trang_thai);
-    if (yc.trang_thai === 'hoat_dong') { ghiO_(nd, 'so_lan_sai', 0); ghiO_(nd, 'khoa_den', ''); }
-    ghiNhatKy_(qt.ten, yc.trang_thai === 'khoa' ? 'khoa_tai_khoan' : 'mo_khoa_tai_khoan', nd.ten);
-  }
-  return {};
-}
-
-function nhatKy_(soDong) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(TAB_NHAT_KY);
-  const n = Math.min(Math.max(Number(soDong) || 200, 1), 1000);
-  const tong = sh.getLastRow() - 1;
-  if (tong < 1) return { dong: [] };
-  const v = sh.getRange(Math.max(2, sh.getLastRow() - n + 1), 1, Math.min(n, tong), COT_NK.length).getValues();
-  return { dong: v.reverse().map(r => [dinhDangNgay_(r[0]), r[1], r[2], r[3]]) };
-}
-
 // ============================ LỚP BẢN ĐỒ ============================
-
-function yeuCauBienTap_(nd) {
-  if (nd.vai_tro !== 'bien_tap' && nd.vai_tro !== 'quan_tri') throw loi_('QUYEN', 'Tài khoản không có quyền tải bản đồ lên.');
-}
 
 function dsLop_() {
   const rows = docLop_();
@@ -388,41 +236,20 @@ function danhDauBanChinh_(sh, idDung) {
   return idDung === null || thay;
 }
 
-// ============================ ĐỌC / GHI BẢNG ============================
-
-function docNguoiDung_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(TAB_NGUOI_DUNG);
-  if (!sh) throw loi_('CAU_HINH', 'Chưa khởi tạo bảng tính (menu Bản đồ MRB → 1).');
-  const v = sh.getDataRange().getValues();
-  const out = [];
-  for (let r = 1; r < v.length; r++) {
-    if (!String(v[r][0]).trim()) continue;
-    const o = { _sh: sh, _dong: r + 1 };
-    COT_ND.forEach((k, i) => { o[k] = v[r][i]; });
-    o.ten = chuanTen_(o.ten);
-    o.ho_ten = String(o.ho_ten || o.ten);
-    o.vai_tro = String(o.vai_tro || 'bien_tap');
-    o.trang_thai = String(o.trang_thai || 'hoat_dong');
-    o.phai_doi_mk = o.phai_doi_mk === true || String(o.phai_doi_mk).toUpperCase() === 'TRUE';
-    o.mk_bam = String(o.mk_bam || ''); o.muoi = String(o.muoi || '');
-    o.khoa_den = o.khoa_den instanceof Date ? o.khoa_den : null;
-    out.push(o);
-  }
-  return out;
+function nhatKy_(soDong) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TAB_NHAT_KY);
+  const n = Math.min(Math.max(Number(soDong) || 200, 1), 1000);
+  const tong = sh.getLastRow() - 1;
+  if (tong < 1) return { dong: [] };
+  const v = sh.getRange(Math.max(2, sh.getLastRow() - n + 1), 1, Math.min(n, tong), COT_NK.length).getValues();
+  return { dong: v.reverse().map(r => [dinhDangNgay_(r[0]), r[1], r[2], r[3]]) };
 }
 
-function timNguoiDung_(ten) { return docNguoiDung_().filter(n => n.ten === ten)[0] || null; }
-
-function ghiO_(nd, cot, giaTri) {
-  nd._sh.getRange(nd._dong, COT_ND.indexOf(cot) + 1).setValue(giaTri);
-  nd[cot] = giaTri;
-}
-
-function congKhai_(nd) { return { ten: nd.ten, ho_ten: nd.ho_ten, vai_tro: nd.vai_tro }; }
+// ============================ TIỆN ÍCH ============================
 
 function docLop_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(TAB_LOP);
-  if (!sh) return [];
+  if (!sh) throw loi_('CAU_HINH', 'Chưa khởi tạo bảng tính (menu Bản đồ MRB → 1).');
   return sh.getDataRange().getValues().slice(1).filter(r => r[0]).map(r => {
     const o = {};
     COT_LOP.forEach((k, i) => { o[k] = r[i] instanceof Date ? r[i].toISOString() : r[i]; });
@@ -430,8 +257,6 @@ function docLop_() {
     return o;
   });
 }
-
-// ============================ TIỆN ÍCH ============================
 
 function layThuMuc_() {
   const p = PropertiesService.getScriptProperties();
@@ -450,7 +275,6 @@ function damBaoTab_(ss, ten, cot) {
 }
 
 function chiSo_(cot) { const o = {}; cot.forEach((h, i) => { o[h] = i; }); return o; }
-function chuanTen_(t) { return String(t || '').trim().toLowerCase(); }
 function loi_(ma, thongBao) { const e = new Error(thongBao); e.ma = ma; return e; }
 
 function dinhDangNgay_(d) {

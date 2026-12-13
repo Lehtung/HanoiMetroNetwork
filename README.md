@@ -19,22 +19,23 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 - **Thêm lớp bản đồ phụ** từ DXF (chọn layer), GeoJSON hoặc KML: ranh GPMB, quy hoạch, depot…
 - Quản trị viên: chọn phiên bản bản đồ chính, tạo / khoá / đặt lại mật khẩu tài khoản, xem nhật ký.
 
-Đăng nhập và quản lý mật khẩu làm giống app Metro Simulation: tài khoản lưu trên Google Sheet
-(chỉ lưu mã băm mật khẩu), mật khẩu tạm chỉ hiện một lần, bắt buộc đổi ở lần đăng nhập đầu.
-Cài đặt máy chủ: xem **[HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md)**.
+**Tài khoản dùng chung với phần mềm Metro Simulation**: đăng nhập, đổi mật khẩu, quản trị tài khoản gọi thẳng
+máy chủ Metro Simulation; vai trò Chỉ xem / Biên tập / Quản trị giữ nguyên. Máy chủ kho bản đồ (Apps Script riêng)
+chỉ lưu các lớp bản đồ và hỏi lại máy chủ Metro Simulation để kiểm tra mã phiên khi có người tải lên.
+Cài đặt máy chủ kho bản đồ: xem **[HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md)**.
 
 ## Cấu trúc thư mục
 
 | Đường dẫn | Nội dung |
 |---|---|
 | `index.html` | Trang bản đồ (Leaflet 1.9.4) |
-| `js/cau-hinh.js` | **Tệp duy nhất cần sửa khi triển khai**: địa chỉ máy chủ Apps Script |
+| `js/cau-hinh.js` | **Tệp duy nhất cần sửa khi triển khai**: địa chỉ máy chủ kho bản đồ (`API_URL`) và máy chủ tài khoản Metro Simulation (`API_TAI_KHOAN`) |
 | `js/app.js` | Logic trang: bản đồ, lớp phụ, đăng nhập, tải lên, quản trị |
-| `js/api.js` | Gọi máy chủ Apps Script (tự thử lại khi đường truyền trục trặc) |
+| `js/api.js` | Gọi hai máy chủ Apps Script (tự thử lại khi đường truyền trục trặc) |
 | `js/dxf-convert.js` | Đọc DXF, tách 5 tuyến, chuyển layer thành lớp phụ |
 | `js/vn2000.js` | Đổi toạ độ VN-2000 → WGS84 |
 | `js/convert-worker.js` | Chạy chuyển đổi DXF ở luồng riêng để trang không bị treo |
-| `apps-script/Code.gs` | Mã máy chủ dán vào Google Apps Script |
+| `apps-script/Code.gs` | Mã máy chủ kho bản đồ dán vào Google Apps Script |
 | `data/metro.js`, `data/metro.geojson` | Dữ liệu gốc kèm trang (dùng khi chưa có bản trên máy chủ) |
 | `tools/` | Mã Python dùng để tạo dữ liệu gốc |
 

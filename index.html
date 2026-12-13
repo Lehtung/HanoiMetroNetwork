@@ -144,7 +144,7 @@
         <button class="btn block" id="btn-upload-main">⬆ Cập nhật 5 tuyến từ file DXF</button>
         <button class="btn block" id="btn-upload-overlay">＋ Thêm lớp bản đồ phụ (DXF, GeoJSON, KML)</button>
         <button class="btn block" id="btn-versions" hidden>🕘 Phiên bản bản đồ chính</button>
-        <button class="btn block" id="btn-admin" hidden>👥 Quản trị tài khoản và nhật ký</button>
+        <button class="btn block" id="btn-admin" hidden>👥 Quản trị tài khoản (chung Metro Simulation)</button>
       </div>
 
       <div class="section">
@@ -191,7 +191,7 @@
     <div class="body">
       <div class="field"><label for="login-user">Tên đăng nhập</label><input type="text" id="login-user" autocomplete="username" required></div>
       <div class="field"><label for="login-pass">Mật khẩu</label><input type="password" id="login-pass" autocomplete="current-password" required></div>
-      <div class="hint">Tài khoản do quản trị viên cấp. Lần đăng nhập đầu dùng mật khẩu tạm, trang sẽ yêu cầu đặt mật khẩu mới.</div>
+      <div class="hint">Dùng tài khoản của phần mềm Metro Simulation. Lần đăng nhập đầu dùng mật khẩu tạm, trang sẽ yêu cầu đặt mật khẩu mới.</div>
       <div class="err" id="login-err"></div>
     </div>
     <div class="foot">
@@ -227,14 +227,17 @@
     <div class="body">
       <div class="row">
         <button class="btn small primary" id="adm-tab1">Tài khoản</button>
-        <button class="btn small" id="adm-tab2">Nhật ký</button>
+        <button class="btn small" id="adm-tab2">Nhật ký tài khoản</button>
+        <button class="btn small" id="adm-tab3">Nhật ký bản đồ</button>
       </div>
+      <p class="hint" style="margin:0 0 6px">Tài khoản dùng chung với phần mềm Metro Simulation: thay đổi ở đây áp dụng cho cả hai phần mềm.
+        Khoá tài khoản hoặc đổi vai trò có hiệu lực với việc tải bản đồ lên sau tối đa 10 phút.</p>
       <div id="adm-msg" class="warn" hidden></div>
       <div id="adm-p1">
         <form id="adm-create" class="row" style="align-items:flex-end;margin:10px 0">
           <div style="flex:1 1 140px"><label class="hint" for="adm-ten">Tên đăng nhập</label><input type="text" id="adm-ten" required pattern="[A-Za-z0-9._\-]{3,40}" placeholder="vd: nguyenvana"></div>
           <div style="flex:2 1 180px"><label class="hint" for="adm-hoten">Họ và tên</label><input type="text" id="adm-hoten" required></div>
-          <div style="flex:1 1 150px"><label class="hint" for="adm-vai">Vai trò</label><select id="adm-vai"><option value="bien_tap">Biên tập (tải bản đồ lên)</option><option value="quan_tri">Quản trị</option></select></div>
+          <div style="flex:1 1 150px"><label class="hint" for="adm-vai">Vai trò</label><select id="adm-vai"><option value="xem">Chỉ xem và tính toán</option><option value="bien_tap" selected>Biên tập dữ liệu, thông số</option><option value="quan_tri">Quản trị</option></select></div>
           <button type="submit" class="btn primary">Tạo tài khoản</button>
         </form>
         <div class="scroll" style="overflow-x:auto"><table class="sum" style="min-width:760px">
@@ -242,8 +245,11 @@
           <tbody id="adm-users"></tbody></table></div>
       </div>
       <div id="adm-p2" hidden>
+        <div class="scroll" style="overflow-x:auto"><table class="sum"><tbody id="adm-log"></tbody></table></div>
+      </div>
+      <div id="adm-p3" hidden>
         <div class="scroll" style="overflow-x:auto"><table class="sum"><thead><tr><th>Thời gian</th><th>Người dùng</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
-          <tbody id="adm-log"></tbody></table></div>
+          <tbody id="adm-maplog"></tbody></table></div>
       </div>
     </div>
     <div class="foot"><button type="button" class="btn" data-close>Đóng</button></div>
