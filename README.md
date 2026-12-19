@@ -5,7 +5,11 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 
 ## Tính năng
 
-**Xem bản đồ (ai cũng dùng được)**
+**Phải đăng nhập mới xem được bản đồ.** Mở trang chỉ thấy hộp đăng nhập (tài khoản Metro Simulation, mọi vai trò);
+dữ liệu tuyến chỉ được tải sau khi đăng nhập, máy chủ kho bản đồ (từ bản 2.1.0) cũng chỉ trả bản đồ cho người đã đăng nhập.
+Lưu ý: kho GitHub này đang để công khai nên các file trong `data/` vẫn tải được trực tiếp nếu biết đường dẫn.
+
+**Xem bản đồ (mọi tài khoản, kể cả "chỉ xem")**
 - Bật/tắt từng tuyến; Hiện tất cả / Ẩn tất cả / Xem toàn bộ; ⌖ phóng tới tuyến; ▾ danh sách ga.
 - Nền bản đồ giống app Metro Simulation (Esri ArcGIS Online, không cần khoá API):
   Bản đồ nền, Nền sáng, Nền tối, Ảnh vệ tinh (kèm tên đường, địa danh), Nền địa hình, Không nền, Nền tự khai.
@@ -20,7 +24,7 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
   và **Street View ngay trong trang** — xem **[HUONG_DAN_GOOGLE.md](HUONG_DAN_GOOGLE.md)**.
 - Bật/tắt các lớp bản đồ phụ đã được tải lên.
 
-**Sau khi đăng nhập**
+**Tài khoản Biên tập, Quản trị**
 - **Cập nhật 5 tuyến từ file DXF**: chọn file DXF bản vẽ tổng hợp → trang tự tách tim tuyến, nhà ga và
   **hình vẽ mặt bằng ga** (chọn layer, bung cả khối lồng nhau), gán tên xã, phường cho ga
   → xem trước trên bản đồ → lưu lên máy chủ. Mọi phiên bản đều được giữ lại.

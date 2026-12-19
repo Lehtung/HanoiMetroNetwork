@@ -20,7 +20,7 @@
 /** Địa chỉ Ứng dụng web của máy chủ Metro Simulation (lấy từ js/khung/cau-hinh.js của Metro Simulation).
  *  Khi Metro Simulation đổi địa chỉ triển khai thì sửa dòng này rồi triển khai lại. */
 const METRO_API_URL = 'https://script.google.com/macros/s/AKfycbxYPn814r58wJ7-IlS0HBRNqX2u6V5KLAieK8jotSPCTHadPLnXLjJSjWuKmBEvSV2h/exec';
-const PHIEN_BAN = '2.0.0';
+const PHIEN_BAN = '2.1.0';
 const TAB_LOP = 'LopBanDo';
 const TAB_NHAT_KY = 'NhatKy';
 const TEN_THU_MUC = 'MRB_BanDo_DuLieu';
@@ -31,7 +31,7 @@ const COT_LOP = ['id', 'loai', 'ten', 'mau', 'file_id', 'kich_thuoc_kb', 'nguoi_
 const COT_NK = ['thoi_gian', 'ten', 'hanh_dong', 'chi_tiet'];
 
 /** Quyền tối thiểu cho từng hành động (0 = không cần đăng nhập). */
-const QUYEN = { ds_lop: 0, tai_lop: 0, toi: 1, tai_len: 2, xoa_lop: 2, ds_phien_ban: 3, dung_phien_ban: 3, nhat_ky_ban_do: 3 };
+const QUYEN = { ds_lop: 1, tai_lop: 1, toi: 1, tai_len: 2, xoa_lop: 2, ds_phien_ban: 3, dung_phien_ban: 3, nhat_ky_ban_do: 3 };
 
 // ============================ MENU TRONG GOOGLE SHEET ============================
 

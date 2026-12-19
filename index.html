@@ -9,6 +9,14 @@
   :root { --bg: #fff; --ink: #1c2430; --muted: #667085; --line: #e4e7ec; --accent: #0b5cad; --danger: #b42318; --soft: #f6f8fb; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); }
+  #gate { position: fixed; inset: 0; z-index: 5000; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #0f2a4a, #1d4ed8); }
+  #gate.hide { display: none; }
+  .gate-card { background: #fff; border-radius: 12px; padding: 26px 30px; width: min(420px, 92vw); text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .gate-title { font-size: 19px; font-weight: 700; color: #0f2a4a; }
+  .gate-sub { font-size: 13px; color: #6b7280; margin-top: 4px; }
+  #gate-msg { font-size: 14px; color: #374151; margin: 18px 0 14px; line-height: 1.5; }
+  body.gated #app { visibility: hidden; }
   #app { display: flex; height: 100%; position: relative; background: #fff; }
 
   /* ---------- Bảng điều khiển bên trái ---------- */
@@ -139,7 +147,16 @@
   @media print { #panel, #toggle-panel, #coords, #preview-bar { display: none !important; } }
 </style>
 </head>
-<body>
+<body class="gated">
+<!-- Màn hình chặn: phải đăng nhập mới xem bản đồ và dùng các chức năng -->
+<div id="gate">
+  <div class="gate-card">
+    <div class="gate-title">Quy hoạch 5 tuyến đường sắt đô thị Hà Nội</div>
+    <div class="gate-sub">Ban Quản lý Đường sắt Đô thị Hà Nội</div>
+    <p id="gate-msg">Đang kiểm tra phiên đăng nhập…</p>
+    <button class="btn primary" id="gate-login" hidden>Đăng nhập</button>
+  </div>
+</div>
 <div id="app">
   <aside id="panel">
     <header>
@@ -238,7 +255,7 @@
 <!-- Đăng nhập -->
 <dialog id="dlg-login">
   <form class="dlg" id="form-login">
-    <h3>Đăng nhập</h3>
+    <h3>Đăng nhập · Quy hoạch 5 tuyến ĐSĐT Hà Nội</h3>
     <div class="body">
       <div class="field"><label for="login-user">Tên đăng nhập</label><input type="text" id="login-user" autocomplete="username" required></div>
       <div class="field"><label for="login-pass">Mật khẩu</label><input type="password" id="login-pass" autocomplete="current-password" required></div>
@@ -246,7 +263,7 @@
       <div class="err" id="login-err"></div>
     </div>
     <div class="foot">
-      <button type="button" class="btn" data-close>Huỷ</button>
+      <button type="button" class="btn" id="login-cancel" data-close>Huỷ</button>
       <button type="submit" class="btn primary" id="login-submit">Đăng nhập</button>
     </div>
   </form>
@@ -408,7 +425,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="js/cau-hinh.js?v=20261219b"></script>
 <script src="js/api.js?v=20261219b"></script>
-<script src="data/metro.js?v=20261219b"></script>
 <script src="js/vn2000.js?v=20261219b"></script>
 <script src="js/dxf-convert.js?v=20261219b"></script>
 <script src="js/app.js?v=20261219b"></script>

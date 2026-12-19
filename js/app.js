@@ -586,7 +586,11 @@
 
   function setUser(u) {
     user = u; saveUser(u);
-    if (!u) { API.datToken(''); mustChange = false; }
+    if (!u) {
+      API.datToken(''); mustChange = false;
+      // Đã vào bản đồ mà mất đăng nhập (đăng xuất, hết phiên): tải lại trang để quay về màn hình đăng nhập
+      if (appStarted) { location.reload(); return; }
+    }
     renderUserbar();
     buildOverlayList();
   }
@@ -624,7 +628,7 @@
       $('login-pass').value = '';
       $('dlg-login').close();
       if (mustChange) openPassword(true, pass);
-      else toast('Xin chào ' + (j.nguoi_dung.ho_ten || j.nguoi_dung.ten) + '.');
+      else { toast('Xin chào ' + (j.nguoi_dung.ho_ten || j.nguoi_dung.ten) + '.'); startApp(); }
     } catch (err) {
       $('login-err').textContent = err.message;
     } finally { btn.disabled = false; }
@@ -648,7 +652,7 @@
   $('dlg-password').addEventListener('cancel', (e) => { if (mustChange) e.preventDefault(); });
   $('pw-cancel').onclick = () => {
     $('dlg-password').close();
-    if (mustChange) { goi('dang_xuat').catch(() => {}); setUser(null); toast('Đã đăng xuất.'); }
+    if (mustChange) { goi('dang_xuat').catch(() => {}); setUser(null); toast('Đã đăng xuất.'); showGate(); }
   };
   $('form-password').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -661,6 +665,7 @@
       $('dlg-password').close();
       setUser(j.nguoi_dung || user);
       toast('Đã đổi mật khẩu.');
+      startApp();   // lần đầu: đổi mật khẩu xong mới vào bản đồ
     } catch (err) {
       if (err.ma === 'PHIEN') { $('dlg-password').close(); setUser(null); toast(err.message, 5000); }
       else $('pw-err').textContent = err.message;
@@ -669,15 +674,17 @@
 
   /** Mở lại trang: kiểm tra phiên cũ còn hiệu lực không. */
   async function checkSession() {
-    if (!HAS_API || !API.token()) { if (user) setUser(null); return; }
+    if (!HAS_API || !API.token()) { if (user) setUser(null); return 'none'; }
     try {
       // Máy chủ kho bản đồ hỏi lại máy chủ Metro Simulation: phiên còn hiệu lực không, vai trò gì
       const j = await API.goi('toi');
       mustChange = false;
       setUser(j.nguoi_dung);
+      return 'ok';
     } catch (e) {
-      if (e.ma === 'PHIEN') setUser(null);
-      else if (e.ma === 'PHAI_DOI_MK') { if (!user) user = { ten: '', ho_ten: '', vai_tro: 'xem' }; openPassword(true); }
+      if (e.ma === 'PHIEN') { setUser(null); return 'none'; }
+      if (e.ma === 'PHAI_DOI_MK') { if (!user) user = { ten: '', ho_ten: '', vai_tro: 'xem' }; openPassword(true); return 'pw'; }
+      throw e;   // lỗi đường truyền: báo ở màn hình đăng nhập
     }
   }
 
@@ -1219,16 +1226,71 @@
 
   map.on('mousemove', e => { $('coords').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`; });
 
-  // Khởi động: vẽ dữ liệu gốc ngay, rồi thay bằng bản trên máy chủ (nếu có)
-  setBasemap(loadState('base', 'light'));
-  renderMain(window.METRO_DATA);
-  if ($('opt-wards').checked) showWards(true);
-  setSourceInfo(null);
-  fitVisible();
-  renderUserbar();
-  buildOverlayList();
-  if (HAS_API) {
-    refreshServerList(true).catch(err => toast('Không tải được dữ liệu từ máy chủ, đang hiện dữ liệu gốc. (' + err.message + ')', 7000));
-    checkSession();
+  // ======================================================================
+  // 9. KHỞI ĐỘNG: PHẢI ĐĂNG NHẬP MỚI XEM BẢN ĐỒ
+  // ======================================================================
+  // Chưa đăng nhập thì chỉ hiện màn hình đăng nhập; dữ liệu tuyến (data/metro.js) chỉ được tải
+  // sau khi đăng nhập thành công. Máy chủ kho bản đồ cũng từ chối gửi bản đồ khi chưa đăng nhập.
+  let appStarted = false;
+
+  /** Hiện màn hình chặn với một thông báo; coNut = true thì có nút Đăng nhập và mở luôn hộp đăng nhập. */
+  function showGate(msg, coNut = true) {
+    document.body.classList.add('gated');
+    $('gate').classList.remove('hide');
+    $('gate-msg').textContent = msg || 'Đăng nhập bằng tài khoản Metro Simulation để xem bản đồ và sử dụng phần mềm.';
+    $('gate-login').hidden = !coNut;
+    if (coNut && !$('dlg-login').open && !$('dlg-password').open) openLogin();
   }
+  function openLogin() {
+    $('login-err').textContent = '';
+    $('login-cancel').hidden = !appStarted;   // ở màn hình chặn không có nút Huỷ
+    $('dlg-login').showModal(); $('login-user').focus();
+  }
+  $('gate-login').onclick = openLogin;
+  // Ở màn hình chặn không cho đóng hộp đăng nhập bằng phím Esc
+  $('dlg-login').addEventListener('cancel', (e) => { if (!appStarted) e.preventDefault(); });
+
+  /** Nạp file dữ liệu tuyến gốc (chỉ gọi sau khi đăng nhập). */
+  function loadBaseData() {
+    if (window.METRO_DATA) return Promise.resolve(window.METRO_DATA);
+    return new Promise((ok, fail) => {
+      const sc = document.createElement('script'); sc.src = 'data/metro.js?v=20261219b';
+      sc.onload = () => ok(window.METRO_DATA); sc.onerror = () => fail(new Error('Không tải được data/metro.js'));
+      document.head.appendChild(sc);
+    });
+  }
+
+  /** Vào bản đồ (sau khi đăng nhập và không còn phải đổi mật khẩu). Chỉ chạy một lần. */
+  async function startApp() {
+    if (appStarted || !user || mustChange) return;
+    appStarted = true;
+    $('gate-msg').textContent = 'Đang tải bản đồ…'; $('gate-login').hidden = true;
+    try { await loadBaseData(); }
+    catch (e) { appStarted = false; showGate(e.message + '. Tải lại trang để thử lại.', false); return; }
+    document.body.classList.remove('gated'); $('gate').classList.add('hide');
+    if (map.invalidateSize) map.invalidateSize();
+    // Vẽ dữ liệu gốc ngay, rồi thay bằng bản trên máy chủ (nếu có)
+    setBasemap(loadState('base', 'light'));
+    renderMain(window.METRO_DATA);
+    if ($('opt-wards').checked) showWards(true);
+    setSourceInfo(null);
+    fitVisible();
+    renderUserbar();
+    buildOverlayList();
+    refreshServerList(true).catch(err => toast('Không tải được dữ liệu từ máy chủ, đang hiện dữ liệu gốc. (' + err.message + ')', 7000));
+  }
+
+  (async function boot() {
+    if (!HAS_API) { showGate('Chưa cấu hình máy chủ (API_URL, API_TAI_KHOAN trong js/cau-hinh.js) nên chưa đăng nhập được.', false); return; }
+    if (!API.token()) { showGate(); return; }
+    showGate('Đang kiểm tra phiên đăng nhập…', false);
+    try {
+      const r = await checkSession();
+      if (r === 'ok') startApp();
+      else if (r === 'none') showGate();
+      // r === 'pw': hộp đổi mật khẩu đang mở, đổi xong sẽ tự vào bản đồ
+    } catch (e) {
+      showGate('Chưa kết nối được máy chủ (' + e.message + '). Kiểm tra mạng rồi đăng nhập lại.');
+    }
+  })();
 })();
