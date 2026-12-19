@@ -1049,8 +1049,8 @@
   //           67 xã, phường dọc tuyến, có vị trí đặt tên và đường ranh giới TP Hà Nội (data/wards_tuyen.js)
   //  - 'ref': toàn bộ 126 xã, phường của Hà Nội (data/wards.js)
   const WARD_SOURCES = {
-    hs: { file: 'data/wards_tuyen.js', global: 'HANOI_WARDS_ROUTES' },
-    ref: { file: 'data/wards.js', global: 'HANOI_WARDS' }
+    hs: { file: 'data/wards_tuyen.js?v=20261219b', global: 'HANOI_WARDS_ROUTES' },
+    ref: { file: 'data/wards.js?v=20261219b', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
@@ -1063,7 +1063,7 @@
     if (window[cfg.global]) return Promise.resolve(window[cfg.global]);
     return new Promise((ok, fail) => {
       const sc = document.createElement('script'); sc.src = cfg.file;
-      sc.onload = () => ok(window[cfg.global]); sc.onerror = () => fail(new Error('Không tải được ' + cfg.file));
+      sc.onload = () => ok(window[cfg.global]); sc.onerror = () => fail(new Error('Không tải được ' + cfg.file.split('?')[0]));
       document.head.appendChild(sc);
     });
   }
