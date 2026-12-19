@@ -677,7 +677,8 @@
     if (!HAS_API || !API.token()) { if (user) setUser(null); return 'none'; }
     try {
       // Máy chủ kho bản đồ hỏi lại máy chủ Metro Simulation: phiên còn hiệu lực không, vai trò gì
-      const j = await API.goi('toi');
+      // Chờ tối đa 25 giây, thử lại 1 lần: không để màn hình "đang kiểm tra" treo lâu
+      const j = await API.goi('toi', null, { soLan: 1, choMs: 25000 });
       mustChange = false;
       setUser(j.nguoi_dung);
       return 'ok';
@@ -1056,8 +1057,8 @@
   //           67 xã, phường dọc tuyến, có vị trí đặt tên và đường ranh giới TP Hà Nội (data/wards_tuyen.js)
   //  - 'ref': toàn bộ 126 xã, phường của Hà Nội (data/wards.js)
   const WARD_SOURCES = {
-    hs: { file: 'data/wards_tuyen.js?v=20261219b', global: 'HANOI_WARDS_ROUTES' },
-    ref: { file: 'data/wards.js?v=20261219b', global: 'HANOI_WARDS' }
+    hs: { file: 'data/wards_tuyen.js?v=20261219c', global: 'HANOI_WARDS_ROUTES' },
+    ref: { file: 'data/wards.js?v=20261219c', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
@@ -1254,7 +1255,7 @@
   function loadBaseData() {
     if (window.METRO_DATA) return Promise.resolve(window.METRO_DATA);
     return new Promise((ok, fail) => {
-      const sc = document.createElement('script'); sc.src = 'data/metro.js?v=20261219b';
+      const sc = document.createElement('script'); sc.src = 'data/metro.js?v=20261219c';
       sc.onload = () => ok(window.METRO_DATA); sc.onerror = () => fail(new Error('Không tải được data/metro.js'));
       document.head.appendChild(sc);
     });
@@ -1283,14 +1284,26 @@
   (async function boot() {
     if (!HAS_API) { showGate('Chưa cấu hình máy chủ (API_URL, API_TAI_KHOAN trong js/cau-hinh.js) nên chưa đăng nhập được.', false); return; }
     if (!API.token()) { showGate(); return; }
-    showGate('Đang kiểm tra phiên đăng nhập…', false);
+    // Đã đăng nhập trong thẻ này (F5): vào bản đồ ngay, kiểm tra phiên ở nền.
+    // Phiên hết hạn thì quay về màn hình đăng nhập; máy chủ chậm/lỗi thì chỉ báo, không chặn.
+    if (user) {
+      startApp();
+      checkSession().then(r => { if (r === 'none') location.reload(); })
+        .catch(e => toast('Chưa kiểm tra được phiên đăng nhập với máy chủ kho bản đồ: ' + e.message, 9000));
+      return;
+    }
+    // Có mã phiên nhưng không rõ người dùng (vd. vừa mở Metro Simulation trong cùng thẻ): hỏi máy chủ,
+    // vẫn cho bấm "Đăng nhập" ngay nếu không muốn chờ.
+    showGate('Đang kiểm tra phiên đăng nhập… (có thể bấm Đăng nhập để đăng nhập lại ngay)', false);
+    $('gate-login').hidden = false;
     try {
       const r = await checkSession();
       if (r === 'ok') startApp();
       else if (r === 'none') showGate();
       // r === 'pw': hộp đổi mật khẩu đang mở, đổi xong sẽ tự vào bản đồ
     } catch (e) {
-      showGate('Chưa kết nối được máy chủ (' + e.message + '). Kiểm tra mạng rồi đăng nhập lại.');
+      API.datToken('');
+      showGate('Chưa kiểm tra được phiên với máy chủ kho bản đồ (' + e.message + '). Hãy đăng nhập lại.');
     }
   })();
 })();

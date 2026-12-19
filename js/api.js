@@ -29,11 +29,11 @@
   function url(hd) { const C = window.CAU_HINH_WEB || {}; return String((TAI_KHOAN[hd] ? C.API_TAI_KHOAN : C.API_URL) || '').trim(); }
   function daCauHinh() { return MAU_URL.test(url('ds_lop')) && MAU_URL.test(url('dang_nhap')); }
 
-  async function goiMot(hd, duLieu) {
+  async function goiMot(hd, duLieu, choMs) {
     if (!MAU_URL.test(url(hd))) throw new LoiApi('CAU_HINH', 'Chưa cấu hình địa chỉ máy chủ ' + (TAI_KHOAN[hd] ? 'tài khoản (API_TAI_KHOAN)' : 'kho bản đồ (API_URL)') + ' trong tệp js/cau-hinh.js.');
     const than = Object.assign({ hd, token: token(), _n: Math.random().toString(36).slice(2) + Date.now().toString(36) }, duLieu || {});
     const ctl = new AbortController();
-    const hen = setTimeout(() => ctl.abort(), (window.CAU_HINH_WEB || {}).THOI_GIAN_CHO_MS || 90000);
+    const hen = setTimeout(() => ctl.abort(), choMs || (window.CAU_HINH_WEB || {}).THOI_GIAN_CHO_MS || 90000);
     let r;
     try { r = await fetch(url(hd), { method: 'POST', body: JSON.stringify(than), redirect: 'follow', signal: ctl.signal, cache: 'no-store' }); }
     catch (e) { throw new LoiApi('MANG', e && e.name === 'AbortError' ? 'Máy chủ phản hồi quá lâu.' : 'Không kết nối được máy chủ Google Apps Script.'); }
@@ -52,14 +52,16 @@
     return j;
   }
 
-  /** tuyChon.bao(lanThu, tongLan) — để hiện "đang thử lại". */
+  /** tuyChon.bao(lanThu, tongLan) — để hiện "đang thử lại".
+   *  tuyChon.soLan — số lần thử lại tối đa (mặc định 4 với hành động chỉ đọc);
+   *  tuyChon.choMs — thời gian chờ mỗi lần (mặc định THOI_GIAN_CHO_MS). */
   async function goi(hd, duLieu, tuyChon) {
     const t = tuyChon || {};
-    const soLan = CHI_DOC[hd] ? CHO.length : 0;
+    const soLan = CHI_DOC[hd] ? Math.min(t.soLan ?? CHO.length, CHO.length) : 0;
     let cuoi = null;
     for (let i = 0; i <= soLan; i++) {
       if (i) { if (t.bao) try { t.bao(i, soLan); } catch (e) { /* bỏ qua */ } await nghi(CHO[i - 1]); }
-      try { return await goiMot(hd, duLieu); }
+      try { return await goiMot(hd, duLieu, t.choMs); }
       catch (e) { if (!e || (e.ma !== 'MANG' && e.ma !== 'DOGET')) throw e; cuoi = e; }
     }
     cuoi.message += ' Đã thử lại ' + soLan + ' lần. Nếu vẫn lỗi: trong Chrome mở Cài đặt → Quyền riêng tư và bảo mật → '
