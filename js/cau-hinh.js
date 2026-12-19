@@ -8,7 +8,7 @@
    GOOGLE_MAPS_KEY: khoá Google Maps Platform (xem HUONG_DAN_GOOGLE.md). Có khoá: nền ảnh vệ tinh Google và
                     Street View xem ngay trong trang. Để trống: Street View và Google Earth mở ở thẻ mới. */
 window.CAU_HINH_WEB = {
-  API_URL: '',
+  API_URL: 'https://script.google.com/macros/s/AKfycbz9oKhL44T8cache6yy6_niogIZFRXLiCFrCzdbny_XVVhhuXY8qZyxdf7tkMNYswUx/exec',
   API_TAI_KHOAN: 'https://script.google.com/macros/s/AKfycbxYPn814r58wJ7-IlS0HBRNqX2u6V5KLAieK8jotSPCTHadPLnXLjJSjWuKmBEvSV2h/exec',
   GOOGLE_MAPS_KEY: '',
   THOI_GIAN_CHO_MS: 90000   // chờ máy chủ tối đa 90 giây
