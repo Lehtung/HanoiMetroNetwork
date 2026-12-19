@@ -289,6 +289,8 @@
   const LABEL_MIN_ZOOM = 13;
   const PLAN_MIN_ZOOM = 14;
   let mainData = null;          // GeoJSON đang hiển thị
+  // Bản đồ rỗng: dùng khi máy chủ chưa có bản đồ chính (dữ liệu không còn để trên GitHub)
+  const EMPTY_MAIN = { type: 'FeatureCollection', metadata: { lines: [] }, features: [] };
   let savedMain = null;         // { data, info } bản đang dùng (để quay lại sau khi xem trước)
   let lines = [];               // [{id, name, color}]
   let groups = {};              // id -> {track, stations, stationList, length}
@@ -311,6 +313,7 @@
   function renderMain(data) {
     Object.values(groups).forEach(g => { map.removeLayer(g.track); map.removeLayer(g.stations); map.removeLayer(g.plans); });
     groups = {}; stationIndex = {}; mainData = data;
+    if (typeof resetRouteWards === 'function') resetRouteWards();   // ranh giới theo hồ sơ nằm trong bản đồ chính
     lines = (data.metadata && data.metadata.lines) || [];
     const lineById = Object.fromEntries(lines.map(l => [l.id, l]));
     lines.forEach(ln => { groups[ln.id] = { track: L.featureGroup(), stations: L.featureGroup(), plans: L.featureGroup(), stationList: [], length: 0, planCount: 0 }; });
@@ -475,7 +478,7 @@
       el.innerHTML = `Bản đồ chính: <b>${esc(info.ten)}</b><br>Tải lên bởi ${esc(info.nguoi_tai)} lúc ${esc(fmtTime(info.thoi_gian))}.` +
         (info.ghi_chu ? `<br>${esc(info.ghi_chu)}` : '') + '<br>Hệ VN-2000 Hà Nội đã chuyển sang WGS84.';
     } else {
-      el.innerHTML = 'Nguồn hướng tuyến: bản vẽ tổng hợp <b>03122026_TH_5_tuyen</b> (03/12/2026), hệ VN-2000 Hà Nội (KTT 105°00\', múi 3°), đã chuyển sang WGS84.';
+      el.innerHTML = 'Máy chủ chưa có bản đồ 5 tuyến. Tài khoản Biên tập, Quản trị: bấm <b>⬆ Cập nhật 5 tuyến từ file DXF</b> để nạp bản đồ.';
     }
   }
 
@@ -853,7 +856,7 @@
     if (!preview) return;
     if (preview.type === 'chinh') {
       if (savedMain) { renderMain(savedMain.data); setSourceInfo(savedMain.info); }
-      else { renderMain(window.METRO_DATA); setSourceInfo(null); }
+      else { renderMain(EMPTY_MAIN); setSourceInfo(null); }
     } else if (preview.layer) map.removeLayer(preview.layer);
     preview = null;
     $('preview-bar').classList.remove('show');
@@ -898,7 +901,9 @@
 
   // ---- Hộp thoại: cập nhật 5 tuyến ----
   let mainFileName = '';
+  let mainGeo = null;   // file bản đồ .geojson đã chọn (thay cho DXF)
   $('btn-upload-main').onclick = () => {
+    mainGeo = null; $('main-convert').textContent = 'Chuyển đổi và xem trước';
     $('main-file').value = ''; $('main-options').hidden = true; $('main-result').hidden = true;
     $('main-err').textContent = ''; $('main-status').textContent = ''; hideProgress('main-progress');
     $('main-convert').disabled = true;
@@ -906,8 +911,23 @@
   };
   $('main-file').onchange = async () => {
     const f = $('main-file').files[0]; if (!f) return;
-    mainFileName = f.name;
+    mainFileName = f.name; mainGeo = null;
     $('main-err').textContent = ''; $('main-convert').disabled = true; $('main-result').hidden = true;
+    $('main-options').hidden = true; $('main-convert').textContent = 'Chuyển đổi và xem trước';
+    // File bản đồ GeoJSON (vd. bản đồ gốc xuất từ trang này): xem trước luôn, không cần chọn layer
+    if (/\.(geo)?json$/i.test(f.name)) {
+      try {
+        const gj = JSON.parse(await f.text());
+        if (!gj || gj.type !== 'FeatureCollection' || !Array.isArray(gj.features)) throw new Error('không phải GeoJSON FeatureCollection');
+        if (!gj.features.some(x => x.properties && x.properties.kind === 'line') || !(gj.metadata && Array.isArray(gj.metadata.lines)))
+          throw new Error('file không phải bản đồ 5 tuyến của phần mềm này (thiếu tim tuyến hoặc danh sách tuyến)');
+        mainGeo = gj;
+        const n = (k) => gj.features.filter(x => x.properties && x.properties.kind === k).length;
+        $('main-status').textContent = `Đã đọc ${f.name}: ${gj.metadata.lines.length} tuyến, ${n('station')} ga, ${n('station_plan')} nét hình ga, ${n('ward')} xã, phường.`;
+        $('main-convert').textContent = 'Xem trước'; $('main-convert').disabled = false;
+      } catch (err) { $('main-err').textContent = 'Không đọc được file bản đồ: ' + err.message; }
+      return;
+    }
     try {
       setProgress('main-progress', 'main-status', 'Đang đọc file', 0);
       const buf = await f.arrayBuffer();
@@ -923,6 +943,13 @@
     } catch (err) { $('main-err').textContent = 'Không đọc được file: ' + err.message; hideProgress('main-progress'); }
   };
   $('main-convert').onclick = async () => {
+    if (mainGeo) {
+      const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+      startPreview({ type: 'chinh', data: mainGeo, name: `${mainFileName.replace(/\.(geo)?json$/i, '')} (${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()})`, note: '' });
+      $('main-status').textContent = 'Kiểm tra trên bản đồ rồi bấm "Lưu lên máy chủ" ở thanh màu vàng phía trên.';
+      setTimeout(() => $('dlg-main').close(), 800);
+      return;
+    }
     const layers = pickedLayers('main-layers');
     if (!layers.length) { $('main-err').textContent = 'Chọn ít nhất một layer tim tuyến.'; return; }
     $('main-err').textContent = ''; $('main-convert').disabled = true;
@@ -934,6 +961,10 @@
       $('main-result').innerHTML = `<table class="sum"><tr><th>Tuyến</th><th style="text-align:right">Chiều dài</th><th style="text-align:right">Số ga</th><th style="text-align:right">Nét hình ga</th></tr>` +
         md.summary.map(s => `<tr><td>${esc(s.name)}</td><td class="n">${s.km.toFixed(1)} km</td><td class="n">${s.stations}</td><td class="n">${s.plans || 0}</td></tr>`).join('') + '</table>' +
         (md.warnings.length ? `<div class="warn"><b>Lưu ý:</b><br>${md.warnings.map(esc).join('<br>')}</div>` : '');
+      // Giữ ranh giới xã, phường theo hồ sơ tuyến của bản đồ đang dùng (không có trong DXF)
+      const keep = ((savedMain && savedMain.data) || mainData || EMPTY_MAIN).features
+        .filter(x => x.properties && (x.properties.kind === 'ward' || x.properties.kind === 'city_boundary'));
+      r.data.features.push(...keep);
       await enrichWards(r.data);   // tên xã, phường cho từng ga
       const d = new Date(); const p = (n) => String(n).padStart(2, '0');
       startPreview({ type: 'chinh', data: r.data, name: `${mainFileName.replace(/\.dxf$/i, '')} (${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()})`, note: '' });
@@ -1054,11 +1085,12 @@
   // ---------- Ranh giới xã, phường (đơn vị hành chính cấp xã của Hà Nội từ 01/7/2025) ----------
   // Hai nguồn:
   //  - 'hs' : ranh giới lấy từ 5 file HTML so sánh hướng tuyến (hồ sơ QH 1/2000 và PA điều chỉnh),
-  //           67 xã, phường dọc tuyến, có vị trí đặt tên và đường ranh giới TP Hà Nội (data/wards_tuyen.js)
+  //           67 xã, phường dọc tuyến, có vị trí đặt tên và đường ranh giới TP Hà Nội; nằm trong bản đồ chính trên máy chủ
   //  - 'ref': toàn bộ 126 xã, phường của Hà Nội (data/wards.js)
+  //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
+  //  không để trên GitHub.
   const WARD_SOURCES = {
-    hs: { file: 'data/wards_tuyen.js?v=20261219c', global: 'HANOI_WARDS_ROUTES' },
-    ref: { file: 'data/wards.js?v=20261219c', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261219d', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
@@ -1067,6 +1099,12 @@
 
   /** Nạp một file dữ liệu ranh giới khi cần (chạy được cả khi mở trang bằng file://). */
   function loadWards(src) {
+    if (src === 'hs') {
+      const feats = (mainData || EMPTY_MAIN).features.filter(f => f.properties && (f.properties.kind === 'ward' || f.properties.kind === 'city_boundary'));
+      if (!feats.some(f => f.properties.kind === 'ward'))
+        return Promise.reject(new Error('Bản đồ chính chưa có ranh giới xã, phường theo hồ sơ tuyến. Chọn nguồn "Toàn thành phố".'));
+      return Promise.resolve({ type: 'FeatureCollection', features: feats });
+    }
     const cfg = WARD_SOURCES[src || 'ref'];
     if (window[cfg.global]) return Promise.resolve(window[cfg.global]);
     return new Promise((ok, fail) => {
@@ -1116,6 +1154,13 @@
       const icon = L.divIcon({ className: 'ward-name', html: `<span style="display:inline-block;transform:translate(-50%,-50%)">${esc(f.properties.name)}</span>`, iconSize: null });
       L.marker(wardLabelPos(f), { icon, interactive: false, keyboard: false }).addTo(wardNameLayers[src]);
     });
+  }
+
+  /** Bản đồ chính đổi (tải từ máy chủ, xem trước): bỏ lớp ranh giới theo hồ sơ cũ, dựng lại nếu đang bật. */
+  function resetRouteWards() {
+    [wardLayers.hs, wardNameLayers.hs, hnBorderLayer].forEach(l => { if (l && map.hasLayer(l)) map.removeLayer(l); });
+    delete wardLayers.hs; delete wardNameLayers.hs; hnBorderLayer = null;
+    if ($('opt-wards').checked && appStarted) showWards(true);
   }
 
   /** Bật/tắt chữ tên xã, phường theo mức phóng và lựa chọn. */
@@ -1170,7 +1215,9 @@
    *  Ưu tiên ranh giới theo hồ sơ tuyến, sau đó tới bộ 126 xã, phường; ngoài cả hai: ngoài TP Hà Nội. */
   async function enrichWards(data) {
     const sets = [];
-    for (const src of ['hs', 'ref']) { try { sets.push([src, wardFeatures(await loadWards(src))]); } catch (e) { /* bỏ qua nguồn lỗi */ } }
+    const own = wardFeatures(data);   // ranh giới theo hồ sơ đi kèm bản đồ mới
+    if (own.length) sets.push(['hs', own]);
+    try { sets.push(['ref', wardFeatures(await loadWards('ref'))]); } catch (e) { /* bỏ qua nguồn lỗi */ }
     if (!sets.length) return;
     const inRing = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
       const [xi, yi] = r[i], [xj, yj] = r[j];
@@ -1251,34 +1298,30 @@
   // Ở màn hình chặn không cho đóng hộp đăng nhập bằng phím Esc
   $('dlg-login').addEventListener('cancel', (e) => { if (!appStarted) e.preventDefault(); });
 
-  /** Nạp file dữ liệu tuyến gốc (chỉ gọi sau khi đăng nhập). */
-  function loadBaseData() {
-    if (window.METRO_DATA) return Promise.resolve(window.METRO_DATA);
-    return new Promise((ok, fail) => {
-      const sc = document.createElement('script'); sc.src = 'data/metro.js?v=20261219c';
-      sc.onload = () => ok(window.METRO_DATA); sc.onerror = () => fail(new Error('Không tải được data/metro.js'));
-      document.head.appendChild(sc);
-    });
-  }
-
   /** Vào bản đồ (sau khi đăng nhập và không còn phải đổi mật khẩu). Chỉ chạy một lần. */
   async function startApp() {
     if (appStarted || !user || mustChange) return;
     appStarted = true;
-    $('gate-msg').textContent = 'Đang tải bản đồ…'; $('gate-login').hidden = true;
-    try { await loadBaseData(); }
-    catch (e) { appStarted = false; showGate(e.message + '. Tải lại trang để thử lại.', false); return; }
+    $('gate-msg').textContent = 'Đang tải bản đồ từ máy chủ…'; $('gate-login').hidden = true;
     document.body.classList.remove('gated'); $('gate').classList.add('hide');
     if (map.invalidateSize) map.invalidateSize();
-    // Vẽ dữ liệu gốc ngay, rồi thay bằng bản trên máy chủ (nếu có)
     setBasemap(loadState('base', 'light'));
-    renderMain(window.METRO_DATA);
-    if ($('opt-wards').checked) showWards(true);
+    renderMain(EMPTY_MAIN);
     setSourceInfo(null);
-    fitVisible();
     renderUserbar();
     buildOverlayList();
-    refreshServerList(true).catch(err => toast('Không tải được dữ liệu từ máy chủ, đang hiện dữ liệu gốc. (' + err.message + ')', 7000));
+    // Dữ liệu tuyến chỉ lưu trên máy chủ (Google Drive), tải về sau khi đăng nhập
+    toast('Đang tải bản đồ 5 tuyến từ máy chủ…', 60000);
+    try {
+      await refreshServerList(true);
+      if (savedMain) { fitVisible(); toast('Đã tải bản đồ: ' + savedMain.info.ten, 4000); }
+      else toast(coQuyen('bien_tap')
+        ? 'Máy chủ chưa có bản đồ 5 tuyến. Bấm "⬆ Cập nhật 5 tuyến từ file DXF" và chọn file bản đồ (.geojson) hoặc file DXF.'
+        : 'Máy chủ chưa có bản đồ 5 tuyến. Đề nghị quản trị viên nạp bản đồ.', 15000);
+      if ($('opt-wards').checked) showWards(true);
+    } catch (err) {
+      toast('Không tải được bản đồ từ máy chủ: ' + err.message + ' Nhấn F5 để thử lại.', 20000);
+    }
   }
 
   (async function boot() {

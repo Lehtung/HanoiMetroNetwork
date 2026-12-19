@@ -71,13 +71,18 @@ Mọi bước làm trên trình duyệt Chrome, không cần cài phần mềm, 
    *Dòng `API_TAI_KHOAN` (máy chủ Metro Simulation) đã điền sẵn, giữ nguyên.*
 4. Bấm **Commit changes…** → **Commit changes**. Đợi 1–2 phút.
 
-## Bước 6. Dùng thử
+## Bước 6. Nạp bản đồ lần đầu
 
-1. Mở **https://lehtung.github.io/HanoiMetroNetwork/**, nhấn **Ctrl + F5**.
-2. Bấm **Đăng nhập** → dùng **tài khoản Metro Simulation** của anh/chị.
-3. Thử **⬆ Cập nhật 5 tuyến từ file DXF** hoặc **＋ Thêm lớp bản đồ phụ**.
+Dữ liệu tuyến không để trên GitHub, nên lần đầu máy chủ chưa có bản đồ (trang hiện bản đồ trống).
 
----
+1. Mở **https://lehtung.github.io/HanoiMetroNetwork/**, nhấn **Ctrl + F5**, đăng nhập bằng tài khoản **Quản trị** hoặc **Biên tập**.
+2. Ở bảng bên trái, mục **Quản lý dữ liệu**, bấm **⬆ Cập nhật 5 tuyến từ file DXF**.
+3. Ô **1. Chọn file**: chọn file bản đồ gốc `Ban_do_5_tuyen_goc.geojson` (đã có sẵn tuyến, ga, hình ga và ranh giới
+   xã, phường theo hồ sơ) → bấm **Xem trước**. Hoặc chọn file DXF bản vẽ tổng hợp → chọn layer → **Chuyển đổi và xem trước**.
+4. Kiểm tra trên bản đồ, bấm **Lưu lên máy chủ** ở thanh màu vàng phía trên → đặt tên → **Lưu**.
+5. Bản đồ được lưu thành file trong thư mục **MRB_BanDo_DuLieu** trên Google Drive; mọi người đăng nhập sau đó đều thấy bản này.
+
+Khi cập nhật từ DXF lần sau, ranh giới xã, phường theo hồ sơ của bản đồ đang dùng được giữ lại tự động.
 
 ## Vai trò (theo Metro Simulation)
 

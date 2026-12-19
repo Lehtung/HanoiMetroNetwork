@@ -6,8 +6,9 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 ## Tính năng
 
 **Phải đăng nhập mới xem được bản đồ.** Mở trang chỉ thấy hộp đăng nhập (tài khoản Metro Simulation, mọi vai trò);
-dữ liệu tuyến chỉ được tải sau khi đăng nhập, máy chủ kho bản đồ (từ bản 2.1.0) cũng chỉ trả bản đồ cho người đã đăng nhập.
-Lưu ý: kho GitHub này đang để công khai nên các file trong `data/` vẫn tải được trực tiếp nếu biết đường dẫn.
+**dữ liệu tuyến, nhà ga, hình ga và ranh giới xã, phường theo hồ sơ không để trên GitHub** mà lưu trên máy chủ kho bản đồ
+(Google Drive của tài khoản chạy Apps Script); máy chủ (từ bản 2.1.0) chỉ gửi bản đồ cho người đã đăng nhập.
+Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật 5 tuyến từ file DXF** (chọn file DXF hoặc file bản đồ `.geojson`).
 
 **Xem bản đồ (mọi tài khoản, kể cả "chỉ xem")**
 - Bật/tắt từng tuyến; Hiện tất cả / Ẩn tất cả / Xem toàn bộ; ⌖ phóng tới tuyến; ▾ danh sách ga.
@@ -48,9 +49,8 @@ Cài đặt máy chủ kho bản đồ: xem **[HUONG_DAN_CAI_DAT.md](HUONG_DAN_C
 | `js/vn2000.js` | Đổi toạ độ VN-2000 → WGS84 |
 | `js/convert-worker.js` | Chạy chuyển đổi DXF ở luồng riêng để trang không bị treo |
 | `apps-script/Code.gs` | Mã máy chủ kho bản đồ dán vào Google Apps Script |
-| `data/metro.js`, `data/metro.geojson` | Dữ liệu gốc kèm trang (tuyến, ga, tên xã/phường, hình ga) |
-| `data/wards_tuyen.js` | Ranh giới 67 xã, phường dọc 5 tuyến và ranh giới TP Hà Nội, lấy từ 5 file HTML so sánh hướng tuyến |
-| `data/wards.js` | Ranh giới 126 xã, phường Hà Nội từ 01/7/2025 (nạp khi chọn nguồn "Toàn thành phố") |
+| `data/wards.js` | Ranh giới 126 xã, phường Hà Nội từ 01/7/2025 (dữ liệu công khai; nạp khi chọn nguồn "Toàn thành phố") |
+| *(máy chủ)* | Bản đồ chính: tuyến, ga, tên xã/phường, hình ga, ranh giới 67 xã, phường theo hồ sơ và ranh giới TP Hà Nội |
 | `HUONG_DAN_GOOGLE.md` | Tạo khoá Google Maps Platform cho nền ảnh Google và Street View |
 | `tools/` | Mã Python dùng để tạo dữ liệu gốc |
 
