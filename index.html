@@ -67,6 +67,14 @@
   #coords { position: absolute; right: 10px; bottom: 24px; z-index: 600; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
   .st-label { background: rgba(255,255,255,.88); border: none; box-shadow: none; font-size: 10px; font-weight: 600; padding: 0 3px; border-radius: 3px; color: #222; }
   .st-label::before, .ov-label::before { display: none; }
+  .ward-opts { margin: 2px 0 6px 24px; display: none; }
+  .ward-opts.show { display: block; }
+  .ward-opts select { margin: 3px 0 4px; font-size: 12px; padding: 4px 6px; }
+  .ward-name { background: transparent; border: none; box-shadow: none; font-size: 11px; font-weight: 700; color: #4b5563; letter-spacing: .2px;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; padding: 0; white-space: nowrap; text-transform: uppercase; }
+  .ward-name::before { display: none; }
+  #map.dark .ward-name { color: #e5e7eb; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  .st-ward { font-weight: 500; color: #555; }
   .ov-label { background: transparent; border: none; box-shadow: none; font-size: 10px; color: #333; text-shadow: 0 0 3px #fff, 0 0 3px #fff; padding: 0; }
   .leaflet-popup-content { font-size: 13px; line-height: 1.5; }
   .map-btn { width: 34px; height: 34px; line-height: 34px; text-align: center; background: #fff; font-size: 17px; color: #222; display: block; text-decoration: none; }
@@ -169,7 +177,16 @@
         <label class="opt"><input type="checkbox" id="opt-labels" checked> Mã ga (khi phóng to)</label>
         <label class="opt"><input type="checkbox" id="opt-ovlabels" checked> Chữ của lớp phụ (khi phóng to)</label>
         <label class="opt"><input type="checkbox" id="opt-plans" checked> Hình vẽ mặt bằng ga (khi phóng to)</label>
+        <label class="opt"><input type="checkbox" id="opt-stward"> Tên xã, phường cạnh mã ga</label>
         <label class="opt"><input type="checkbox" id="opt-wards"> Ranh giới xã, phường (từ 01/7/2025)</label>
+        <div class="ward-opts" id="ward-opts">
+          <select id="ward-src" title="Nguồn ranh giới xã, phường">
+            <option value="hs">Theo hồ sơ 5 tuyến (67 xã, phường dọc tuyến)</option>
+            <option value="ref">Toàn thành phố (126 xã, phường)</option>
+          </select>
+          <label class="opt"><input type="checkbox" id="opt-wardnames" checked> Tên xã, phường trên bản đồ</label>
+          <label class="opt"><input type="checkbox" id="opt-hnborder" checked> Ranh giới TP Hà Nội <span class="sub">(đỏ: hành chính · xanh: khu vực RGHN)</span></label>
+        </div>
       </div>
 
       <div class="section">

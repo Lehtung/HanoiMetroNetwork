@@ -12,7 +12,9 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 - Nút **⛶ Toàn màn hình** và **◧ Ẩn/hiện bảng điều khiển** ở góc trên bên trái bản đồ.
 - **Hình vẽ mặt bằng ga** (khung ga trong bản vẽ, kể cả nét nằm trong khối/block) hiện trên tuyến khi phóng to.
 - **Địa danh hành chính**: mỗi ga có tên xã, phường (đơn vị mới từ 01/7/2025, ghi chú nếu ga nằm giáp ranh);
-  lớp **ranh giới 126 xã, phường** Hà Nội; tìm ga theo mã hoặc theo tên xã, phường (gõ không dấu cũng được).
+  lớp **ranh giới xã, phường** theo hồ sơ hướng tuyến 5 tuyến (67 xã, phường dọc tuyến, có tên trên bản đồ) hoặc toàn bộ
+  126 xã, phường Hà Nội; đường ranh giới TP Hà Nội; tên xã, phường hiện ngay cạnh mã ga (tuỳ chọn);
+  tìm ga theo mã hoặc theo tên xã, phường (gõ không dấu cũng được).
 - **Google**: bấm ga để mở Street View, Google Earth, Google Maps tại ga; nút 🚶 xem Street View tại điểm bất kỳ;
   tải **KML** để mở trong Google Earth. Có khoá Google Maps Platform thì thêm nền **ảnh vệ tinh Google**
   và **Street View ngay trong trang** — xem **[HUONG_DAN_GOOGLE.md](HUONG_DAN_GOOGLE.md)**.
@@ -43,7 +45,8 @@ Cài đặt máy chủ kho bản đồ: xem **[HUONG_DAN_CAI_DAT.md](HUONG_DAN_C
 | `js/convert-worker.js` | Chạy chuyển đổi DXF ở luồng riêng để trang không bị treo |
 | `apps-script/Code.gs` | Mã máy chủ kho bản đồ dán vào Google Apps Script |
 | `data/metro.js`, `data/metro.geojson` | Dữ liệu gốc kèm trang (tuyến, ga, tên xã/phường, hình ga) |
-| `data/wards.js` | Ranh giới 126 xã, phường Hà Nội từ 01/7/2025 (nạp khi bật lớp ranh giới) |
+| `data/wards_tuyen.js` | Ranh giới 67 xã, phường dọc 5 tuyến và ranh giới TP Hà Nội, lấy từ 5 file HTML so sánh hướng tuyến |
+| `data/wards.js` | Ranh giới 126 xã, phường Hà Nội từ 01/7/2025 (nạp khi chọn nguồn "Toàn thành phố") |
 | `HUONG_DAN_GOOGLE.md` | Tạo khoá Google Maps Platform cho nền ảnh Google và Street View |
 | `tools/` | Mã Python dùng để tạo dữ liệu gốc |
 
@@ -57,7 +60,11 @@ Cài đặt máy chủ kho bản đồ: xem **[HUONG_DAN_CAI_DAT.md](HUONG_DAN_C
 
 5. Hình vẽ mặt bằng ga: nét trên layer `block ga`, `!!! Nha Ga` (mặc định), kể cả trong khối, gắn vào ga gần nhất trong 400 m.
    Bản vẽ hiện có hình ga cho 97/184 ga; các ga Tuyến 8 và một phần Tuyến 1, 14 chưa có hình ga trong bản vẽ.
-6. Tên xã, phường: ga nằm trong ranh giới nào thì lấy tên đơn vị đó (nguồn: thanglequoc/vietnamese-provinces-database, MIT,
-   dựng từ sapnhap.bando.com.vn).
+6. Tên xã, phường: ga nằm trong ranh giới nào thì lấy tên đơn vị đó. Nguồn chính là ranh giới trong 5 file HTML so sánh
+   hướng tuyến (Tuyen1_QH_DaDuyet_DieuChinh, Tuyen2, Tuyến_8, Tuyen10_Cu_DieuChinh, Tuyến_14; Xref "RG xã phường").
+   Toạ độ trong các file này là hệ toạ độ riêng của hình vẽ; đã nắn về VN-2000 bằng phép đồng dạng, dò theo vị trí ga và
+   khớp với ranh giới chuẩn (sai lệch trung vị khoảng 6–17 m tuỳ tuyến). Ga ngoài phạm vi hồ sơ: ghi "Tỉnh Bắc Ninh"
+   (Tuyến 1, theo hồ sơ) hoặc "Ngoài TP Hà Nội". Bộ 126 xã, phường dùng để đối chiếu: thanglequoc/vietnamese-provinces-database
+   (MIT, dựng từ sapnhap.bando.com.vn). Công cụ dựng lại: `tools/route_wards/`.
 
 Chỗ nào bản vẽ không có tim tuyến liền giữa hai ga thì bản đồ vẽ nét đứt và ghi chú ở phần "Lưu ý" khi tải lên.

@@ -334,14 +334,15 @@
       } else if (p.kind === 'station') {
         const ll = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
         const m = L.circleMarker(ll, { radius: 5, color: ln.color, weight: 2.5, fillColor: '#fff', fillOpacity: 1 });
-        m.bindTooltip(esc(p.code), { permanent: true, direction: 'right', offset: [6, 0], className: 'st-label' });
+        m.bindTooltip(stationLabel(p.code, p.ward), { permanent: true, direction: 'right', offset: [6, 0], className: 'st-label' });
         const xy = (p.x_vn2000 != null) ? `VN-2000: X = ${Number(p.y_vn2000).toFixed(2)}, Y = ${Number(p.x_vn2000).toFixed(2)}<br>` : '';
-        const ward = p.ward ? `Địa phận: <b>${esc(p.ward)}</b>${p.ward_border ? `<br><span class="sub">Giáp ranh ${esc(p.ward_border)}</span>` : ''}<br>` : '';
+        const ward = wardPopupHtml(p);
         m.bindPopup(`<b>Ga ${esc(p.code)}</b><br>${esc(ln.name)}<br>${ward}${xy}WGS84: ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}<br>` +
           googleLinksHtml(ll[0], ll[1]));
         m.addTo(g.stations);
         g.stationList.push(p.code);
         stationIndex[p.code] = { latlng: ll, line: p.line, marker: m, ward: p.ward || '' };
+        
       } else if (p.kind === 'station_plan') {
         // Hình vẽ mặt bằng ga (khung ga, ranh giới ga...) lấy từ bản vẽ DXF
         const c = f.geometry.coordinates;
@@ -371,6 +372,35 @@
     saveState('visible', visible);
   }
 
+  /** Viết gọn tên xã, phường để đặt cạnh mã ga: "Phường Hoàng Liệt" -> "P. Hoàng Liệt". */
+  function shortWard(w) {
+    if (!w) return '';
+    return w.replace(/^Phường\s+/i, 'P. ').replace(/^Xã\s+/i, 'X. ').replace(/^Tỉnh\s+/i, '');
+  }
+  /** Nội dung nhãn ga: mã ga, kèm tên xã, phường nếu bật "Tên xã, phường cạnh mã ga". */
+  function stationLabel(code, ward) {
+    const withWard = $('opt-stward') && $('opt-stward').checked && ward;
+    return esc(code) + (withWard ? ` <span class="st-ward">· ${esc(shortWard(ward))}</span>` : '');
+  }
+  /** Phần "Địa phận" trong bảng thông tin của ga. */
+  function wardPopupHtml(p) {
+    if (!p.ward) return '';
+    let h = `Địa phận: <b>${esc(p.ward)}</b>`;
+    if (p.ward_border) h += `<br><span class="sub">Giáp ranh ${esc(p.ward_border)}</span>`;
+    if (p.ward_note) h += `<br><span class="sub">${esc(p.ward_note)}</span>`;
+    if (p.ward_alt) h += `<br><span class="sub">Bộ dữ liệu 126 xã, phường ghi: ${esc(p.ward_alt)} (ga sát ranh giới)</span>`;
+    if (p.ward_src === 'hs') h += `<br><span class="sub">Nguồn: ranh giới trong hồ sơ hướng tuyến</span>`;
+    return h + '<br>';
+  }
+  /** Cập nhật lại chữ trên nhãn của mọi ga (khi bật/tắt tên xã, phường). */
+  function refreshStationLabels() {
+    saveState('show-stward', $('opt-stward').checked);
+    Object.keys(stationIndex).forEach(c => {
+      const s = stationIndex[c], t = s.marker.getTooltip && s.marker.getTooltip();
+      if (t && s.marker.setTooltipContent) s.marker.setTooltipContent(stationLabel(c, s.ward));
+    });
+  }
+
   /** Nhãn mã ga và chữ lớp phụ chỉ hiện khi phóng đủ gần. */
   function updateLabels() {
     const z = map.getZoom();
@@ -379,7 +409,7 @@
     const showOv = $('opt-ovlabels').checked && z >= 15;
     Object.values(overlayLayers).forEach(o => o.layer.eachLayer(l => { const t = l.getTooltip && l.getTooltip(); if (t) t.setOpacity(showOv ? 1 : 0); }));
   }
-  map.on('zoomend', () => { updateLabels(); applyPlansOnly(); });
+  map.on('zoomend', () => { updateLabels(); applyPlansOnly(); updateWardNames(); });
   /** Bật/tắt riêng lớp hình ga theo mức phóng (không đụng tới tuyến và ga). */
   function applyPlansOnly() {
     lines.forEach(ln => {
@@ -432,6 +462,8 @@
   $('fit-all').onclick = fitVisible;
   $('opt-stations').onchange = applyVisibility;
   $('opt-labels').onchange = updateLabels;
+  $('opt-stward').checked = loadState('show-stward', false);
+  $('opt-stward').onchange = refreshStationLabels;
   $('opt-ovlabels').onchange = updateLabels;
   $('opt-plans').checked = loadState('show-plans', true);
   $('opt-plans').onchange = () => { saveState('show-plans', $('opt-plans').checked); applyVisibility();
@@ -1011,53 +1043,140 @@
     toast(`${stationIndex[inWard[0]].ward}: ${inWard.length} ga — ${inWard.join(', ')}`, 8000);
   });
 
-  // ---------- Ranh giới xã, phường (126 đơn vị hành chính cấp xã của Hà Nội từ 01/7/2025) ----------
-  let wardLayer = null;
-  /** Nạp data/wards.js khi cần (khoảng 0,5 MB), chạy được cả khi mở trang bằng file:// */
-  function loadWards() {
-    if (window.HANOI_WARDS) return Promise.resolve(window.HANOI_WARDS);
+  // ---------- Ranh giới xã, phường (đơn vị hành chính cấp xã của Hà Nội từ 01/7/2025) ----------
+  // Hai nguồn:
+  //  - 'hs' : ranh giới lấy từ 5 file HTML so sánh hướng tuyến (hồ sơ QH 1/2000 và PA điều chỉnh),
+  //           67 xã, phường dọc tuyến, có vị trí đặt tên và đường ranh giới TP Hà Nội (data/wards_tuyen.js)
+  //  - 'ref': toàn bộ 126 xã, phường của Hà Nội (data/wards.js)
+  const WARD_SOURCES = {
+    hs: { file: 'data/wards_tuyen.js', global: 'HANOI_WARDS_ROUTES' },
+    ref: { file: 'data/wards.js', global: 'HANOI_WARDS' }
+  };
+  const WARD_NAME_MIN_ZOOM = 12;
+  const wardLayers = {};      // lớp đa giác theo nguồn
+  const wardNameLayers = {};  // lớp chữ tên xã, phường theo nguồn
+  let hnBorderLayer = null;   // đường ranh giới TP Hà Nội
+
+  /** Nạp một file dữ liệu ranh giới khi cần (chạy được cả khi mở trang bằng file://). */
+  function loadWards(src) {
+    const cfg = WARD_SOURCES[src || 'ref'];
+    if (window[cfg.global]) return Promise.resolve(window[cfg.global]);
     return new Promise((ok, fail) => {
-      const sc = document.createElement('script'); sc.src = 'data/wards.js';
-      sc.onload = () => ok(window.HANOI_WARDS); sc.onerror = () => fail(new Error('Không tải được data/wards.js'));
+      const sc = document.createElement('script'); sc.src = cfg.file;
+      sc.onload = () => ok(window[cfg.global]); sc.onerror = () => fail(new Error('Không tải được ' + cfg.file));
       document.head.appendChild(sc);
     });
   }
+  /** So sánh tên không phân biệt dấu và cách bỏ dấu (Hoà = Hòa). */
+  const nameKey = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toUpperCase().trim();
+  const wardFeatures = (data) => data.features.filter(f => (f.properties.kind || 'ward') === 'ward');
+
+  /** Vị trí đặt tên: theo hồ sơ nếu có, nếu không lấy tâm khung bao của mảnh lớn nhất. */
+  function wardLabelPos(f) {
+    if (f.properties.label) return [f.properties.label[1], f.properties.label[0]];
+    let best = null, bestA = -1;
+    f.geometry.coordinates.forEach(poly => {
+      const r = poly[0]; let a = 0;
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]);
+      if (Math.abs(a) > bestA) { bestA = Math.abs(a); best = r; }
+    });
+    const xs = best.map(c => c[0]), ys = best.map(c => c[1]);
+    return [(Math.min(...ys) + Math.max(...ys)) / 2, (Math.min(...xs) + Math.max(...xs)) / 2];
+  }
+
+  function buildWardLayer(src, data) {
+    const lineName = (id) => (lines.find(l => l.id === id) || { name: id }).name;
+    wardLayers[src] = L.geoJSON({ type: 'FeatureCollection', features: wardFeatures(data) }, {
+      renderer: canvasRenderer, interactive: true,
+      style: () => (src === 'hs'
+        ? { color: '#6b7280', weight: 1.4, dashArray: '6 4', fill: true, fillColor: '#9ca3af', fillOpacity: 0.04 }
+        : { color: '#6b7280', weight: 1.2, dashArray: '5 4', fill: true, fillOpacity: 0.02 }),
+      onEachFeature: (f, l) => {
+        const pr = f.properties;
+        l.bindTooltip(esc(pr.name), { sticky: true, className: 'st-label' });
+        // Nội dung dựng lúc mở để danh sách ga luôn theo bản đồ chính hiện tại
+        l.bindPopup(() => { const list = Object.keys(stationIndex).filter(c => nameKey(stationIndex[c].ward) === nameKey(pr.name)).sort(cmpCodes);
+          return `<b>${esc(pr.name)}</b>` + (pr.code ? `<br>Mã ĐVHC: ${esc(pr.code)}` : '') +
+          (pr.area_km2 ? `<br>Diện tích: ${Number(pr.area_km2).toLocaleString('vi-VN')} km²` : '') +
+          (pr.lines && pr.lines.length ? `<br>Có trong hồ sơ: ${esc(pr.lines.map(lineName).join(', '))}` : '') +
+          `<br>Ga trên địa bàn: ${list.length ? esc(list.join(', ')) : 'không có'}`; });
+      }
+    });
+    // Tên xã, phường đặt cố định trên bản đồ
+    wardNameLayers[src] = L.featureGroup();
+    wardFeatures(data).forEach(f => {
+      const icon = L.divIcon({ className: 'ward-name', html: `<span style="display:inline-block;transform:translate(-50%,-50%)">${esc(f.properties.name)}</span>`, iconSize: null });
+      L.marker(wardLabelPos(f), { icon, interactive: false, keyboard: false }).addTo(wardNameLayers[src]);
+    });
+  }
+
+  /** Bật/tắt chữ tên xã, phường theo mức phóng và lựa chọn. */
+  function updateWardNames() {
+    const src = $('ward-src').value, on = $('opt-wards').checked;
+    Object.keys(wardNameLayers).forEach(k => {
+      const show = on && k === src && $('opt-wardnames').checked && map.getZoom() >= WARD_NAME_MIN_ZOOM;
+      if (show && !map.hasLayer(wardNameLayers[k])) wardNameLayers[k].addTo(map);
+      if (!show && map.hasLayer(wardNameLayers[k])) map.removeLayer(wardNameLayers[k]);
+    });
+  }
+
   async function showWards(on) {
     saveState('show-wards', on);
-    if (!on) { if (wardLayer) map.removeLayer(wardLayer); return; }
+    $('ward-opts').classList.toggle('show', on);
+    Object.values(wardLayers).forEach(l => map.hasLayer(l) && map.removeLayer(l));
+    if (hnBorderLayer && map.hasLayer(hnBorderLayer)) map.removeLayer(hnBorderLayer);
+    updateWardNames();
+    if (!on) return;
+    const src = $('ward-src').value;
     try {
-      const data = await loadWards();
-      if (!wardLayer) {
-        wardLayer = L.geoJSON(data, {
-          renderer: canvasRenderer, interactive: true,
-          style: () => ({ color: '#6b7280', weight: 1.2, dashArray: '5 4', fill: true, fillOpacity: 0.02 }),
-          onEachFeature: (f, l) => {
-            l.bindTooltip(esc(f.properties.name), { sticky: true, className: 'st-label' });
-            const list = Object.keys(stationIndex).filter(c => stationIndex[c].ward === f.properties.name).sort(cmpCodes);
-            l.bindPopup(`<b>${esc(f.properties.name)}</b><br>Mã ĐVHC: ${esc(f.properties.code)}` +
-              (f.properties.area_km2 ? `<br>Diện tích: ${Number(f.properties.area_km2).toLocaleString('vi-VN')} km²` : '') +
-              `<br>Ga trên địa bàn: ${list.length ? esc(list.join(', ')) : 'không có'}`);
-          }
-        });
+      const data = await loadWards(src);
+      if (!wardLayers[src]) buildWardLayer(src, data);
+      wardLayers[src].addTo(map); wardLayers[src].bringToBack();
+      // Ranh giới TP Hà Nội lấy từ hồ sơ Tuyến 1 và Tuyến 8
+      if ($('opt-hnborder').checked) {
+        const hs = await loadWards('hs');
+        if (!hnBorderLayer) {
+          hnBorderLayer = L.geoJSON({ type: 'FeatureCollection', features: hs.features.filter(f => f.properties.kind === 'city_boundary') }, {
+            // Hồ sơ Tuyến 1: ranh giới hành chính (đỏ); hồ sơ Tuyến 8: ranh giới khu vực TP Hà Nội RGHN (xanh)
+            style: (f) => (f.properties.from === 'L1'
+              ? { color: '#b91c1c', weight: 2.5, opacity: 0.85, dashArray: '12 6 3 6' }
+              : { color: '#0891b2', weight: 2.2, opacity: 0.8, dashArray: '8 5' }),
+            onEachFeature: (f, l) => l.bindTooltip(esc(f.properties.name) + ' — theo hồ sơ ' + (f.properties.from === 'L1' ? 'Tuyến 1' : 'Tuyến 8'), { sticky: true, className: 'st-label' })
+          });
+        }
+        hnBorderLayer.addTo(map);
       }
-      wardLayer.addTo(map); wardLayer.bringToBack();
-    } catch (e) { toast(e.message, 5000); $('opt-wards').checked = false; }
+      updateWardNames();
+    } catch (e) { toast(e.message, 5000); $('opt-wards').checked = false; $('ward-opts').classList.remove('show'); }
   }
   $('opt-wards').checked = loadState('show-wards', false);
+  $('ward-src').value = loadState('ward-src', 'hs');
+  $('opt-wardnames').checked = loadState('show-wardnames', true);
+  $('opt-hnborder').checked = loadState('show-hnborder', true);
   $('opt-wards').onchange = () => showWards($('opt-wards').checked);
+  $('ward-src').onchange = () => { saveState('ward-src', $('ward-src').value); showWards($('opt-wards').checked); };
+  $('opt-wardnames').onchange = () => { saveState('show-wardnames', $('opt-wardnames').checked); updateWardNames(); };
+  $('opt-hnborder').onchange = () => { saveState('show-hnborder', $('opt-hnborder').checked); showWards($('opt-wards').checked); };
 
-  /** Gán tên xã, phường cho các ga của một bản đồ mới chuyển đổi từ DXF (điểm thuộc đa giác). */
+  /** Gán tên xã, phường cho các ga của một bản đồ mới chuyển đổi từ DXF (điểm thuộc đa giác).
+   *  Ưu tiên ranh giới theo hồ sơ tuyến, sau đó tới bộ 126 xã, phường; ngoài cả hai: ngoài TP Hà Nội. */
   async function enrichWards(data) {
-    let wards;
-    try { wards = await loadWards(); } catch (e) { return; }
+    const sets = [];
+    for (const src of ['hs', 'ref']) { try { sets.push([src, wardFeatures(await loadWards(src))]); } catch (e) { /* bỏ qua nguồn lỗi */ } }
+    if (!sets.length) return;
     const inRing = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
       const [xi, yi] = r[i], [xj, yj] = r[j];
       if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+    const inFeature = (w, x, y) => w.geometry.coordinates.some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h)));
     data.features.forEach(f => {
       if (f.properties.kind !== 'station') return;
       const [x, y] = f.geometry.coordinates;
-      const w = wards.features.find(w => w.geometry.coordinates.some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h))));
-      if (w) { f.properties.ward = w.properties.name; f.properties.ward_code = w.properties.code; }
+      ['ward', 'ward_code', 'ward_border', 'ward_note', 'ward_alt', 'ward_src'].forEach(k => delete f.properties[k]);
+      for (const [src, feats] of sets) {
+        const w = feats.find(w => inFeature(w, x, y));
+        if (w) { f.properties.ward = w.properties.name; f.properties.ward_code = w.properties.code || ''; f.properties.ward_src = src; return; }
+      }
+      f.properties.ward = 'Ngoài TP Hà Nội'; f.properties.ward_note = 'ngoài ranh giới TP Hà Nội';
     });
   }
 
