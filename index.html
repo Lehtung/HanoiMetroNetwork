@@ -106,7 +106,23 @@
   #adm-users button { margin: 0 4px 2px 0; }
   #adm-msg code { font-size: 15px; background: #fff; padding: 1px 6px; border-radius: 4px; user-select: all; }
 
+  /* ---------- Google: Street View, logo, liên kết ---------- */
+  #sv-panel { display: none; width: 42%; min-width: 320px; flex: none; border-left: 1px solid var(--line); flex-direction: column; background: #111; z-index: 800; }
+  #app.sv-open #sv-panel { display: flex; }
+  #sv-panel .sv-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #fff; border-bottom: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+  #sv-panel .sv-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sv-panel .sv-head a { font-size: 12px; }
+  #sv-frame { flex: 1; border: 0; width: 100%; background: #222; }
+  #google-logo { position: absolute; left: 10px; bottom: 44px; z-index: 600; font: 600 13px Arial, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
+  #map.picking, #map.picking .leaflet-interactive { cursor: crosshair; }
+  .map-btn.active { background: #fde68a; }
+  .glinks { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+  .glinks a { white-space: nowrap; }
+  .base.needs-key { color: var(--muted); }
+  .base.needs-key::after { content: ' 🔑'; }
+
   @media (max-width: 760px) {
+    #sv-panel { position: absolute; left: 0; right: 0; bottom: 0; width: auto; min-width: 0; height: 55%; border-left: 0; border-top: 1px solid var(--line); }
     #panel { position: absolute; left: 0; top: 0; bottom: 0; width: 88%; max-width: 340px; box-shadow: 2px 0 12px rgba(0,0,0,.2); transform: translateX(-102%); transition: transform .2s; }
     #panel.show { transform: none; }
     #app.panel-hidden #panel { display: flex; }
@@ -152,6 +168,8 @@
         <label class="opt"><input type="checkbox" id="opt-stations" checked> Nhà ga</label>
         <label class="opt"><input type="checkbox" id="opt-labels" checked> Mã ga (khi phóng to)</label>
         <label class="opt"><input type="checkbox" id="opt-ovlabels" checked> Chữ của lớp phụ (khi phóng to)</label>
+        <label class="opt"><input type="checkbox" id="opt-plans" checked> Hình vẽ mặt bằng ga (khi phóng to)</label>
+        <label class="opt"><input type="checkbox" id="opt-wards"> Ranh giới xã, phường (từ 01/7/2025)</label>
       </div>
 
       <div class="section">
@@ -164,8 +182,14 @@
       </div>
 
       <div class="section">
+        <h2>Google Earth và Street View</h2>
+        <div class="hint" style="margin-bottom:8px">Bấm nút 🚶 trên bản đồ rồi bấm vào một điểm để xem Street View. Bấm vào ga để mở Street View, Google Earth, Google Maps tại ga đó.</div>
+        <button class="btn block" id="btn-kml">🌏 Tải KML để mở bằng Google Earth</button>
+      </div>
+
+      <div class="section">
         <h2>Tìm ga</h2>
-        <input type="search" id="search" list="station-codes" placeholder="Nhập mã ga, ví dụ S2.15">
+        <input type="search" id="search" list="station-codes" placeholder="Mã ga (S2.15) hoặc tên xã, phường">
         <datalist id="station-codes"></datalist>
       </div>
     </div>
@@ -173,6 +197,16 @@
   </aside>
 
   <div id="map"></div>
+  <aside id="sv-panel" aria-label="Google Street View">
+    <div class="sv-head">
+      <b id="sv-title">Street View</b>
+      <a id="sv-open" href="#" target="_blank" rel="noopener">Mở trên Google Maps</a>
+      <a id="sv-earth" href="#" target="_blank" rel="noopener">Google Earth</a>
+      <button class="btn small" id="sv-close">Đóng ✕</button>
+    </div>
+    <iframe id="sv-frame" title="Google Street View" allowfullscreen referrerpolicy="no-referrer-when-downgrade" src="about:blank"></iframe>
+  </aside>
+  <div id="google-logo" hidden>Google</div>
   <button id="toggle-panel">☰ Tuyến &amp; nền</button>
   <div id="coords">—</div>
   <div id="preview-bar">
@@ -276,7 +310,13 @@
           <div class="hint">Mặc định: C-ROAD-CNTR-N (tuyến 1, 2, 8, 10) và RG toankhu (tuyến 14). Mã ga lấy từ chữ dạng S1.xx, S2.xx, S8.xx, S8B.xx, S10.xx, S14.xx.</div>
         </div>
         <div class="field">
-          <label for="main-lon0">3. Kinh tuyến trục VN-2000 (độ)</label>
+          <label>3. Layer hình vẽ mặt bằng ga</label>
+          <input type="search" id="main-plan-filter" placeholder="Lọc tên layer…">
+          <div class="layer-pick" id="main-plan-layers"></div>
+          <div class="hint">Nét trên các layer này (kể cả nét nằm trong khối/block) được gắn vào ga gần nhất trong 400 m. Mặc định: block ga, GA T10, !!! Nha Ga (khung ga). Chọn thêm layer mặt bằng chi tiết sẽ làm bản đồ nặng hơn.</div>
+        </div>
+        <div class="field">
+          <label for="main-lon0">4. Kinh tuyến trục VN-2000 (độ)</label>
           <input type="number" id="main-lon0" value="105" step="0.25">
           <div class="hint">Hà Nội: 105 (105°00'). Đổi chỉ khi bản vẽ dùng múi chiếu khác.</div>
         </div>
@@ -308,7 +348,8 @@
         <input type="search" id="ov-layer-filter" placeholder="Lọc tên layer…">
         <div class="layer-pick" id="ov-layers"></div>
         <label class="opt"><input type="checkbox" id="ov-text" checked> Lấy cả chữ (TEXT/MTEXT)</label>
-        <label class="opt"><input type="checkbox" id="ov-blocks"> Lấy cả điểm chèn block (INSERT)</label>
+        <div class="hint">Nét nằm trong khối (block) được bung ra theo layer của chính nó; layer có ghi "(trong khối)".</div>
+        <label class="opt" hidden><input type="checkbox" id="ov-blocks"> Lấy cả điểm chèn block (INSERT)</label>
       </div>
       <div class="field"><label for="ov-name">Tên lớp</label><input type="text" id="ov-name" maxlength="120" placeholder="Ví dụ: Ranh GPMB ga ngầm Tuyến 2"></div>
       <div class="field"><label for="ov-color">Màu hiển thị</label><input type="color" id="ov-color" value="#d9480f" style="width:60px;height:32px;padding:2px"></div>

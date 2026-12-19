@@ -10,11 +10,17 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 - Nền bản đồ giống app Metro Simulation (Esri ArcGIS Online, không cần khoá API):
   Bản đồ nền, Nền sáng, Nền tối, Ảnh vệ tinh (kèm tên đường, địa danh), Nền địa hình, Không nền, Nền tự khai.
 - Nút **⛶ Toàn màn hình** và **◧ Ẩn/hiện bảng điều khiển** ở góc trên bên trái bản đồ.
-- Bấm ga xem toạ độ VN-2000, WGS84, mở trên Google Maps; ô Tìm ga theo mã.
+- **Hình vẽ mặt bằng ga** (khung ga trong bản vẽ, kể cả nét nằm trong khối/block) hiện trên tuyến khi phóng to.
+- **Địa danh hành chính**: mỗi ga có tên xã, phường (đơn vị mới từ 01/7/2025, ghi chú nếu ga nằm giáp ranh);
+  lớp **ranh giới 126 xã, phường** Hà Nội; tìm ga theo mã hoặc theo tên xã, phường (gõ không dấu cũng được).
+- **Google**: bấm ga để mở Street View, Google Earth, Google Maps tại ga; nút 🚶 xem Street View tại điểm bất kỳ;
+  tải **KML** để mở trong Google Earth. Có khoá Google Maps Platform thì thêm nền **ảnh vệ tinh Google**
+  và **Street View ngay trong trang** — xem **[HUONG_DAN_GOOGLE.md](HUONG_DAN_GOOGLE.md)**.
 - Bật/tắt các lớp bản đồ phụ đã được tải lên.
 
 **Sau khi đăng nhập**
-- **Cập nhật 5 tuyến từ file DXF**: chọn file DXF bản vẽ tổng hợp → trang tự tách tim tuyến và nhà ga
+- **Cập nhật 5 tuyến từ file DXF**: chọn file DXF bản vẽ tổng hợp → trang tự tách tim tuyến, nhà ga và
+  **hình vẽ mặt bằng ga** (chọn layer, bung cả khối lồng nhau), gán tên xã, phường cho ga
   → xem trước trên bản đồ → lưu lên máy chủ. Mọi phiên bản đều được giữ lại.
 - **Thêm lớp bản đồ phụ** từ DXF (chọn layer), GeoJSON hoặc KML: ranh GPMB, quy hoạch, depot…
 - Quản trị viên: chọn phiên bản bản đồ chính, tạo / khoá / đặt lại mật khẩu tài khoản, xem nhật ký.
@@ -36,7 +42,9 @@ Cài đặt máy chủ kho bản đồ: xem **[HUONG_DAN_CAI_DAT.md](HUONG_DAN_C
 | `js/vn2000.js` | Đổi toạ độ VN-2000 → WGS84 |
 | `js/convert-worker.js` | Chạy chuyển đổi DXF ở luồng riêng để trang không bị treo |
 | `apps-script/Code.gs` | Mã máy chủ kho bản đồ dán vào Google Apps Script |
-| `data/metro.js`, `data/metro.geojson` | Dữ liệu gốc kèm trang (dùng khi chưa có bản trên máy chủ) |
+| `data/metro.js`, `data/metro.geojson` | Dữ liệu gốc kèm trang (tuyến, ga, tên xã/phường, hình ga) |
+| `data/wards.js` | Ranh giới 126 xã, phường Hà Nội từ 01/7/2025 (nạp khi bật lớp ranh giới) |
+| `HUONG_DAN_GOOGLE.md` | Tạo khoá Google Maps Platform cho nền ảnh Google và Street View |
 | `tools/` | Mã Python dùng để tạo dữ liệu gốc |
 
 ## Cách tách tuyến từ DXF
@@ -46,5 +54,10 @@ Cài đặt máy chủ kho bản đồ: xem **[HUONG_DAN_CAI_DAT.md](HUONG_DAN_C
 3. Thứ tự ga xếp theo vị trí thực tế, nên ga bổ sung kiểu S2.01A, S2.24A tự vào đúng chỗ.
 4. Toạ độ VN-2000 Hà Nội (kinh tuyến trục 105°00', múi 3°, k = 0,9999) chuyển sang WGS84 bằng
    7 tham số theo Quyết định 05/2007/QĐ-BTNMT.
+
+5. Hình vẽ mặt bằng ga: nét trên layer `block ga`, `!!! Nha Ga` (mặc định), kể cả trong khối, gắn vào ga gần nhất trong 400 m.
+   Bản vẽ hiện có hình ga cho 97/184 ga; các ga Tuyến 8 và một phần Tuyến 1, 14 chưa có hình ga trong bản vẽ.
+6. Tên xã, phường: ga nằm trong ranh giới nào thì lấy tên đơn vị đó (nguồn: thanglequoc/vietnamese-provinces-database, MIT,
+   dựng từ sapnhap.bando.com.vn).
 
 Chỗ nào bản vẽ không có tim tuyến liền giữa hai ga thì bản đồ vẽ nét đứt và ghi chú ở phần "Lưu ý" khi tải lên.

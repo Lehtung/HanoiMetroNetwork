@@ -26,19 +26,31 @@
   }
 
   /**
-   * Đọc nội dung DXF. Chỉ giữ ENTITIES (không gian Model) và bảng LAYER.
+   * Đọc nội dung DXF: ENTITIES (không gian Model), BLOCKS (định nghĩa khối) và bảng LAYER.
    * Mỗi entity: {type, layer, g: [code, value, code, value, ...]}
+   * Mỗi khối: blocks[tên] = {base: [x, y], entities: [...]}
    */
   function parseDxf(text, progress) {
     const lines = text.split(/\r?\n/);
     const entities = [];
     const layers = {};
-    let section = null, cur = null, inLayerTable = false;
+    const blocks = {};
+    let section = null, cur = null;
+    let blockName = null, blockEnts = null;   // khối đang đọc trong mục BLOCKS
     const n = lines.length - 1;
     const flush = () => {
       if (!cur) return;
       if (section === 'ENTITIES') entities.push(cur);
-      else if (section === 'TABLES' && cur.type === 'LAYER') {
+      else if (section === 'BLOCKS') {
+        if (cur.type === 'BLOCK') {
+          blockName = get(cur, 2) || '';
+          blockEnts = [];
+          blocks[blockName] = { base: [num(cur, 10), num(cur, 20)], entities: blockEnts, rawEntities: blockEnts };
+        } else if (cur.type === 'ENDBLK') {
+          if (blockName !== null) blocks[blockName].entities = mergeOldPolylines(blockEnts);
+          blockName = null; blockEnts = null;
+        } else if (blockEnts) blockEnts.push(cur);
+      } else if (section === 'TABLES' && cur.type === 'LAYER') {
         const name = get(cur, 2);
         if (name) layers[name] = { color: Math.abs(parseInt(get(cur, 62) || '7', 10)) };
       }
@@ -53,7 +65,7 @@
         if (t === 'SECTION') { section = '?'; continue; }
         if (t === 'ENDSEC') { section = null; continue; }
         if (t === 'EOF') break;
-        if (section === 'ENTITIES' || (section === 'TABLES' && t === 'LAYER')) {
+        if (section === 'ENTITIES' || section === 'BLOCKS' || (section === 'TABLES' && t === 'LAYER')) {
           cur = { type: t, layer: '', g: [] };
         }
         continue;
@@ -66,7 +78,8 @@
       if (progress && (i & 0x3ffff) === 0) progress(i / n);
     }
     flush();
-    return { entities: mergeOldPolylines(entities), layers };
+    Object.values(blocks).forEach(b => { delete b.rawEntities; });
+    return { entities: mergeOldPolylines(entities), layers, blocks };
   }
 
   /** POLYLINE + VERTEX... + SEQEND (kiểu cũ) -> một entity POLYLINE có danh sách đỉnh. */
@@ -195,14 +208,84 @@
 
   const SUPPORTED = new Set(['LWPOLYLINE', 'POLYLINE', 'LINE', 'ARC', 'CIRCLE', 'SPLINE', 'TEXT', 'MTEXT', 'INSERT', 'POINT']);
 
-  /** Danh sách layer có đối tượng hiển thị được, kèm số lượng theo loại. */
+  // ---------- Bung khối (INSERT) ----------
+  // Ma trận affine 2D [a, b, c, d, e, f]: x' = a·x + c·y + e ; y' = b·x + d·y + f
+  const IDENTITY = [1, 0, 0, 1, 0, 0];
+  function mul(m, n) {   // m · n (áp n trước, rồi m)
+    return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+      m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+      m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  }
+  const apply = (m, p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
+  /** Đối tượng vẽ với trục Z ngược (mã 230 = -1): toạ độ OCS có X đảo dấu so với WCS. */
+  const isMirroredOcs = (e) => { const z = get(e, 230); return z !== undefined && parseFloat(z) < 0; };
+  const MIRROR_X = [-1, 0, 0, 1, 0, 0];
+
+  /** Ma trận của một lần chèn khối (kể cả từng ô của mảng MINSERT). */
+  function insertMatrix(e, base, col, row) {
+    const sx = parseFloat(get(e, 41) || '1'), sy = parseFloat(get(e, 42) || '1');
+    const rot = num(e, 50) * Math.PI / 180;
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    // Ô mảng: dịch theo khoảng cách cột/hàng trong hệ đã xoay
+    const dx = col * num(e, 44), dy = row * num(e, 45);
+    const ix = num(e, 10) + cs * dx - sn * dy, iy = num(e, 20) + sn * dx + cs * dy;
+    let m = [cs * sx, sn * sx, -sn * sy, cs * sy, ix, iy];
+    m = mul(m, [1, 0, 0, 1, -base[0], -base[1]]);
+    return isMirroredOcs(e) ? mul(MIRROR_X, m) : m;
+  }
+
+  /**
+   * Duyệt mọi hình (đã đổi sang toạ độ bản vẽ) của không gian Model, bung các khối lồng nhau.
+   * cb({kind, pts, text, layer, type, block}) — `block` là tên khối ngoài cùng chứa hình (null nếu vẽ trực tiếp).
+   * opts: {expand: true, step: 5, layerFilter: (layer) => bool, maxItems}
+   * Đối tượng trên layer "0" trong khối lấy layer của lệnh chèn (quy tắc AutoCAD).
+   */
+  function forEachGeometry(parsed, cb, opts) {
+    opts = opts || {};
+    const expand = opts.expand !== false, step = opts.step || 5, filter = opts.layerFilter;
+    const maxItems = opts.maxItems || 3000000;
+    let count = 0;
+    function visit(e, m, parentLayer, topBlock, depth) {
+      if (count >= maxItems) return;
+      const layer = (e.layer === '0' || !e.layer) && parentLayer ? parentLayer : e.layer;
+      if (e.type === 'INSERT') {
+        const blk = parsed.blocks && parsed.blocks[get(e, 2)];
+        if (expand && blk && depth < 10 && blk.entities.length) {
+          const cols = Math.max(1, parseInt(get(e, 70) || '1', 10)), rows = Math.max(1, parseInt(get(e, 71) || '1', 10));
+          for (let c = 0; c < Math.min(cols, 50); c++) for (let r = 0; r < Math.min(rows, 50); r++) {
+            const mm = mul(m, insertMatrix(e, blk.base, c, r));
+            for (const ch of blk.entities) visit(ch, mm, layer, topBlock || get(e, 2), depth + 1);
+          }
+          return;
+        }
+      }
+      if (!SUPPORTED.has(e.type) && e.type !== 'SOLID' && e.type !== 'TRACE') return;
+      if (filter && !filter(layer)) return;
+      let g;
+      if (e.type === 'SOLID' || e.type === 'TRACE') {
+        // 4 góc theo thứ tự DXF 1-2-4-3
+        const q = [0, 1, 3, 2].map(k => [num(e, 10 + k), num(e, 20 + k)]);
+        g = { kind: 'ring', pts: q.concat([q[0]]) };
+      } else g = geometry(e, step);
+      if (!g) return;
+      let pts = g.pts;
+      if (isMirroredOcs(e) && e.type !== 'LINE' && e.type !== 'POINT' && e.type !== 'SPLINE') pts = pts.map(p => [-p[0], p[1]]);
+      if (m !== IDENTITY) pts = pts.map(p => apply(m, p));
+      count++;
+      cb({ kind: g.kind, pts, text: g.text, layer, type: e.type, block: topBlock });
+    }
+    for (const e of parsed.entities) visit(e, IDENTITY, null, null, 0);
+    return count;
+  }
+
+  /** Danh sách layer có đối tượng hiển thị được (kể cả bên trong khối), kèm số lượng theo loại. */
   function summarizeLayers(parsed) {
     const m = {};
-    for (const e of parsed.entities) {
-      if (!SUPPORTED.has(e.type)) continue;
-      const L = m[e.layer] || (m[e.layer] = { name: e.layer, total: 0, types: {} });
-      L.total++; L.types[e.type] = (L.types[e.type] || 0) + 1;
-    }
+    forEachGeometry(parsed, (g) => {
+      const L = m[g.layer] || (m[g.layer] = { name: g.layer, total: 0, inBlocks: 0, types: {} });
+      L.total++; L.types[g.type] = (L.types[g.type] || 0) + 1;
+      if (g.block) L.inBlocks++;
+    }, { step: 50 });
     return Object.values(m).sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -364,6 +447,51 @@
     return ord;
   }
 
+  /** Layer chứa hình vẽ mặt bằng ga trong bản vẽ tổng hợp (khung ga đặt trên tuyến). */
+  const DEFAULT_STATION_LAYERS = ['block ga', 'GA T10', '!!! Nha Ga'];
+  const PLAN_NEAR_M = 400;        // hình vẽ cách ga gần nhất quá 400 m thì không gắn vào ga nào
+  const PLAN_MAX_ITEMS = 60000;   // giới hạn số nét để bản đồ không quá nặng
+
+  /**
+   * Lấy hình vẽ mặt bằng ga (kể cả trong khối) trên các layer đã chọn, gắn vào ga gần nhất để biết thuộc tuyến nào.
+   * Thêm vào `features` các đối tượng kind = 'station_plan'. Trả về số hình theo tuyến.
+   */
+  function extractStationPlans(parsed, layerList, features, proj, warnings) {
+    const want = new Set(layerList || []);
+    const stations = features.filter(f => f.properties.kind === 'station')
+      .map(f => ({ code: f.properties.code, line: f.properties.line, x: f.properties.x_vn2000, y: f.properties.y_vn2000 }));
+    const count = {};
+    if (!want.size || !stations.length) return count;
+    const sGrid = new Grid(stations.map(s => s.x), stations.map(s => s.y), PLAN_NEAR_M);
+    let n = 0, cut = false, far = 0;
+    forEachGeometry(parsed, (g) => {
+      if (g.kind === 'point') return;                       // bỏ chữ và điểm
+      if (n >= PLAN_MAX_ITEMS) { cut = true; return; }
+      let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity, sx = 0, sy = 0;
+      for (const p of g.pts) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); sx += p[0]; sy += p[1]; }
+      if (maxx - minx > 2000 || maxy - miny > 2000) return;  // nét quá dài: không phải hình ga
+      if (!looksLikeVn2000(minx, miny)) return;
+      const cx = (minx + maxx) / 2, cy = (miny + maxy) / 2;
+      let best = null, bd = Infinity;
+      for (const i of sGrid.within(cx, cy, PLAN_NEAR_M)) {
+        const d = Math.hypot(stations[i].x - cx, stations[i].y - cy);
+        if (d < bd) { bd = d; best = stations[i]; }
+      }
+      if (!best) { far++; return; }
+      const pts = simplify(g.pts, 0.05).map(proj);
+      const props = { kind: 'station_plan', line: best.line, station: best.code, layer: g.layer };
+      if (g.block) props.block = g.block;
+      const closed = g.kind === 'ring' || (pts.length >= 4 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]);
+      features.push({ type: 'Feature', properties: props,
+        geometry: closed && pts.length >= 4 ? { type: 'Polygon', coordinates: [pts] } : { type: 'LineString', coordinates: pts } });
+      count[best.line] = (count[best.line] || 0) + 1; n++;
+    }, { step: 1, layerFilter: (l) => want.has(l) });
+    if (cut) warnings.push(`Hình vẽ mặt bằng ga quá nhiều nét, chỉ lấy ${PLAN_MAX_ITEMS} nét đầu. Hãy chọn ít layer hơn.`);
+    if (far) warnings.push(`${far} nét hình ga cách mọi ga hơn ${PLAN_NEAR_M} m, đã bỏ qua.`);
+    if (!n) warnings.push('Không tìm thấy hình vẽ mặt bằng ga trên các layer đã chọn.');
+    return count;
+  }
+
   /**
    * Tách 5 tuyến từ bản vẽ.
    * @param parsed  kết quả parseDxf
@@ -380,12 +508,10 @@
     // ---- 3.1 Các đường tim tuyến ----
     report('Đọc tim tuyến', 0.05);
     const polys = [];
-    for (const e of parsed.entities) {
-      if (!alignLayers.has(e.layer)) continue;
-      if (!['LWPOLYLINE', 'POLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(e.type)) continue;
-      const g = geometry(e, 5);
-      if (g && g.pts.length > 1) polys.push(g.pts);
-    }
+    // Tim tuyến có thể vẽ trực tiếp hoặc nằm trong khối: duyệt cả hai
+    forEachGeometry(parsed, (g) => {
+      if (['LWPOLYLINE', 'POLYLINE', 'LINE', 'ARC', 'SPLINE'].includes(g.type) && g.pts.length > 1) polys.push(g.pts);
+    }, { step: 5, layerFilter: (l) => alignLayers.has(l) });
     if (!polys.length) throw new Error('Không tìm thấy tim tuyến trên các layer: ' + [...alignLayers].join(', '));
 
     // ---- 3.2 Đồ thị: làm dày điểm mỗi 10 m ----
@@ -600,12 +726,17 @@
     allCodes.filter(c => !claimed.has(c) && candidates(labels[c]).length)
       .forEach(c => warnings.push(`Nhãn ${c} không thuộc tuyến nào trong cấu hình, bỏ qua.`));
 
+    // ---- 3.6 Hình vẽ mặt bằng ga ----
+    const planCount = extractStationPlans(parsed, opts.stationLayers || DEFAULT_STATION_LAYERS, features, proj, warnings);
+    summary.forEach(s => { s.plans = planCount[s.id] || 0; });
+
     report('Hoàn tất', 1);
     return {
       type: 'FeatureCollection',
       metadata: {
         lines: lineDefs.map(l => ({ id: l.id, name: l.name, color: l.color })),
         source: opts.sourceName || '', lon0: opts.lon0 || 105.0, alignLayers: [...alignLayers],
+        stationLayers: opts.stationLayers || DEFAULT_STATION_LAYERS,
         convertedAt: new Date().toISOString(), summary, warnings: [...new Set(warnings)]
       },
       features
@@ -624,27 +755,26 @@
     const want = new Set(opts.layers || []);
     const proj = makeProjector({ lon0: opts.lon0 || 105.0 });
     const features = []; let outside = 0;
-    for (const e of parsed.entities) {
-      if (!want.has(e.layer) || !SUPPORTED.has(e.type)) continue;
-      if (e.type === 'INSERT' && !opts.includeBlocks) continue;
-      if ((e.type === 'TEXT' || e.type === 'MTEXT') && opts.includeText === false) continue;
-      const g = geometry(e, 2);
-      if (!g) continue;
-      if (!g.pts.every(p => looksLikeVn2000(p[0], p[1]))) { outside++; continue; }
-      const props = { layer: e.layer, type: e.type };
+    // Bung khối: nội dung khối trên các layer đã chọn cũng được lấy
+    forEachGeometry(parsed, (g) => {
+      if ((g.type === 'TEXT' || g.type === 'MTEXT') && opts.includeText === false) return;
+      if (g.type === 'INSERT' && !opts.includeBlocks) return;   // khối không bung được (rỗng): chỉ là một điểm
+      if (!g.pts.every(p => looksLikeVn2000(p[0], p[1]))) { outside++; return; }
+      const props = { layer: g.layer, type: g.type };
+      if (g.block) props.block = g.block;
       if (g.kind === 'point') {
-        if (!g.text && e.type !== 'POINT' && e.type !== 'INSERT') continue;
+        if (!g.text && g.type !== 'POINT' && g.type !== 'INSERT') return;
         if (g.text) props.text = g.text;
         features.push({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: proj(g.pts[0]) } });
       } else {
-        const pts = simplify(g.pts, 0.3).map(proj);
+        const pts = simplify(g.pts, 0.1).map(proj);
         if (g.kind === 'ring' && pts.length >= 4) {
           features.push({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [pts] } });
         } else {
           features.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: pts } });
         }
       }
-    }
+    }, { step: 2, layerFilter: (l) => want.has(l) });
     return {
       type: 'FeatureCollection', features,
       metadata: { skippedOutside: outside, layers: [...want] }
@@ -703,7 +833,7 @@
 
   const api = {
     decodeDxfBuffer, parseDxf, summarizeLayers, convertMain, convertOverlay, normalizeGeojson, kmlToGeojson,
-    orderStations, cmpCode, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS
+    orderStations, cmpCode, forEachGeometry, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DxfConvert = api;

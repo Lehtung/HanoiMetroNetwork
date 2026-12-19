@@ -17,6 +17,8 @@
   // ======================================================================
   const $ = (id) => document.getElementById(id);
   const HAS_API = API.daCauHinh();
+  /** Khoá Google Maps Platform (js/cau-hinh.js). Có khoá: nền ảnh Google và Street View nhúng ngay trong trang. */
+  const GOOGLE_KEY = String((window.CAU_HINH_WEB || {}).GOOGLE_MAPS_KEY || '').trim();
 
   /** Thoát ký tự HTML cho mọi dữ liệu lấy từ file/máy chủ. */
   function esc(s) {
@@ -86,6 +88,9 @@
     { id: 'sat', name: 'Ảnh vệ tinh', url: ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', opt: { maxZoom: 19, attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics' },
       labels: [ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'], dark: true },
     { id: 'topo', name: 'Nền địa hình', url: ESRI + 'World_Topo_Map/MapServer/tile/{z}/{y}/{x}', opt: { maxZoom: 19, attribution: 'Tiles &copy; Esri' } },
+    // Ảnh vệ tinh Google (cùng nguồn ảnh với Google Earth) qua Map Tiles API — cần khoá GOOGLE_MAPS_KEY
+    { id: 'gsat', name: 'Google vệ tinh', google: { mapType: 'satellite' }, dark: true },
+    { id: 'ghyb', name: 'Google vệ tinh + tên đường', google: { mapType: 'satellite', layerTypes: ['layerRoadmap'] }, dark: true },
     { id: 'none', name: 'Không nền', url: null },
     { id: 'custom', name: 'Nền tự khai', url: null, custom: true }
   ];
@@ -93,8 +98,16 @@
   let currentBaseId = null;
 
   function setBasemap(id) {
-    const def = BASEMAPS.find(b => b.id === id) || BASEMAPS[1];
+    let def = BASEMAPS.find(b => b.id === id) || BASEMAPS[1];
+    if (def.google && !GOOGLE_KEY) {
+      toast('Nền Google cần khoá Google Maps Platform trong js/cau-hinh.js (xem HUONG_DAN_GOOGLE.md). Đang dùng ảnh vệ tinh Esri.', 6000);
+      def = BASEMAPS.find(b => b.id === 'sat');
+    }
     baseLayers.forEach(l => map.removeLayer(l)); baseLayers = [];
+    currentBaseId = def.id;
+    googleSessionNow = null;
+    setGoogleAttribution(null);
+    if (def.google) { addGoogleBasemap(def); }
     const url = def.custom ? (loadState('custom-url', '') || '') : def.url;
     if (url) {
       const opt = def.custom ? { maxZoom: 20, attribution: 'Nguồn ảnh nền do người dùng khai báo' } : def.opt;
@@ -108,9 +121,64 @@
     currentBaseId = def.id;
     saveState('base', def.id);
   }
+  // ---------- Nền Google (Map Tiles API) ----------
+  // Phiên (session) Google cấp có hạn ~2 tuần: lưu lại trên máy để không tạo phiên mới mỗi lần mở trang.
+  async function googleSession(def) {
+    const key = 'gsess-' + def.id;
+    const old = loadState(key, null);
+    if (old && old.session && old.expiry * 1000 > Date.now() + 3600 * 1000) return old.session;
+    const body = Object.assign({ language: 'vi-VN', region: 'VN' }, def.google);
+    const r = await fetch('https://tile.googleapis.com/v1/createSession?key=' + encodeURIComponent(GOOGLE_KEY), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.session) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+    saveState(key, { session: j.session, expiry: Number(j.expiry) || 0 });
+    return j.session;
+  }
+  let googleSessionNow = null;
+  async function addGoogleBasemap(def) {
+    try {
+      const session = await googleSession(def);
+      if (currentBaseId !== def.id) return;   // người dùng đã chọn nền khác trong lúc chờ
+      googleSessionNow = session;
+      const url = 'https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=' + encodeURIComponent(session) + '&key=' + encodeURIComponent(GOOGLE_KEY);
+      const layer = L.tileLayer(url, { maxZoom: 21, maxNativeZoom: 20, attribution: '' }).addTo(map);
+      layer.bringToBack();
+      baseLayers.push(layer);
+      $('google-logo').hidden = false;
+      updateGoogleAttribution();
+    } catch (e) {
+      toast('Không lấy được ảnh Google: ' + e.message + '. Kiểm tra khoá và đã bật Map Tiles API.', 8000);
+      saveState('gsess-' + def.id, null);
+    }
+  }
+  // Chú thích bản quyền ảnh Google thay đổi theo vùng đang xem (bắt buộc theo điều khoản Map Tiles API)
+  let gAttrText = null, gAttrTimer = null;
+  function setGoogleAttribution(text) {
+    if (gAttrText) map.attributionControl.removeAttribution(gAttrText);
+    gAttrText = text ? esc(text) : null;
+    if (gAttrText) map.attributionControl.addAttribution(gAttrText);
+    if (!text && $('google-logo')) $('google-logo').hidden = !(currentBaseId === 'gsat' || currentBaseId === 'ghyb') || !googleSessionNow;
+  }
+  function updateGoogleAttribution() {
+    clearTimeout(gAttrTimer);
+    gAttrTimer = setTimeout(async () => {
+      if (!(currentBaseId === 'gsat' || currentBaseId === 'ghyb') || !googleSessionNow) return;
+      const b = map.getBounds();
+      const q = new URLSearchParams({ session: googleSessionNow, key: GOOGLE_KEY, zoom: Math.min(map.getZoom(), 20),
+        north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() });
+      try {
+        const j = await (await fetch('https://tile.googleapis.com/tile/v1/viewport?' + q)).json();
+        setGoogleAttribution('Google Maps' + (j.copyright ? ' · ' + j.copyright : ''));
+      } catch (e) { setGoogleAttribution('Google Maps'); }
+    }, 400);
+  }
+  map.on('moveend', updateGoogleAttribution);
+
   BASEMAPS.forEach(b => {
     const btn = document.createElement('button');
     btn.className = 'base'; btn.dataset.id = b.id; btn.textContent = b.name;
+    if (b.google && !GOOGLE_KEY) { btn.classList.add('needs-key'); btn.title = 'Cần khoá Google Maps Platform (xem HUONG_DAN_GOOGLE.md)'; }
     btn.onclick = () => setBasemap(b.id);
     $('base-list').appendChild(btn);
   });
@@ -131,7 +199,10 @@
       fs.href = '#'; fs.title = 'Xem toàn màn hình'; fs.textContent = '⛶'; fs.id = 'btn-fullscreen';
       const pn = L.DomUtil.create('a', 'map-btn', box);
       pn.href = '#'; pn.title = 'Ẩn/hiện bảng điều khiển'; pn.textContent = '◧'; pn.id = 'btn-panel';
+      const sv = L.DomUtil.create('a', 'map-btn', box);
+      sv.href = '#'; sv.title = 'Xem Street View: bấm nút này rồi bấm vào một điểm trên bản đồ'; sv.textContent = '🚶'; sv.id = 'btn-sv';
       L.DomEvent.disableClickPropagation(box);
+      L.DomEvent.on(sv, 'click', (e) => { L.DomEvent.preventDefault(e); setPickStreetView(!pickStreetView); });
       L.DomEvent.on(fs, 'click', (e) => { L.DomEvent.preventDefault(e); toggleFullscreen(); });
       L.DomEvent.on(pn, 'click', (e) => { L.DomEvent.preventDefault(e); togglePanel(); });
       return box;
@@ -157,10 +228,66 @@
   }
   $('toggle-panel').onclick = () => $('panel').classList.toggle('show');
 
+  // ---------- Google Street View và Google Earth ----------
+  // Có khoá: nhúng Street View bằng Maps Embed API (miễn phí, không giới hạn lượt).
+  // Không có khoá: mở Street View trên Google Maps ở thẻ mới (Maps URLs, không cần khoá).
+  let pickStreetView = false;
+  let svMarker = null;
+  function setPickStreetView(on) {
+    pickStreetView = on;
+    $('btn-sv').classList.toggle('active', on);
+    $('map').classList.toggle('picking', on);
+    if (on) toast('Bấm vào một điểm trên bản đồ để xem Street View tại đó (Esc để huỷ).', 4000);
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pickStreetView) setPickStreetView(false); });
+  map.on('click', (e) => { if (!pickStreetView) return; setPickStreetView(false); openStreetView(e.latlng.lat, e.latlng.lng); });
+
+  const streetViewUrl = (lat, lng, heading) => 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat.toFixed(6) + ',' + lng.toFixed(6) +
+    (heading != null ? '&heading=' + Math.round(heading) : '');
+  const googleEarthUrl = (lat, lng) => 'https://earth.google.com/web/@' + lat.toFixed(6) + ',' + lng.toFixed(6) + ',20a,900d,35y,0h,55t,0r';
+  const googleMapsUrl = (lat, lng) => 'https://www.google.com/maps/search/?api=1&query=' + lat.toFixed(6) + ',' + lng.toFixed(6);
+
+  /** Ba liên kết Google dùng trong cửa sổ thông tin của ga và lớp phụ. */
+  function googleLinksHtml(lat, lng) {
+    return `<div class="glinks"><a href="#" data-sv="${lat},${lng}">🚶 Street View</a>` +
+      `<a href="${googleEarthUrl(lat, lng)}" target="_blank" rel="noopener">🌏 Google Earth</a>` +
+      `<a href="${googleMapsUrl(lat, lng)}" target="_blank" rel="noopener">📍 Google Maps</a></div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[data-sv]');
+    if (!a) return;
+    e.preventDefault();
+    const [lat, lng] = a.dataset.sv.split(',').map(Number);
+    openStreetView(lat, lng);
+  });
+
+  function openStreetView(lat, lng, heading) {
+    if (svMarker) map.removeLayer(svMarker);
+    svMarker = L.circleMarker([lat, lng], { radius: 7, color: '#f59e0b', weight: 3, fillColor: '#fff', fillOpacity: 1 }).addTo(map);
+    if (!GOOGLE_KEY) {   // không có khoá: mở Google Maps ở thẻ mới
+      window.open(streetViewUrl(lat, lng, heading), '_blank', 'noopener');
+      return;
+    }
+    const q = new URLSearchParams({ key: GOOGLE_KEY, location: lat.toFixed(6) + ',' + lng.toFixed(6), fov: 90, pitch: 0, language: 'vi', region: 'VN' });
+    if (heading != null) q.set('heading', Math.round(heading));
+    $('sv-frame').src = 'https://www.google.com/maps/embed/v1/streetview?' + q;
+    $('sv-title').textContent = 'Street View · ' + lat.toFixed(5) + ', ' + lng.toFixed(5);
+    $('sv-open').href = streetViewUrl(lat, lng, heading);
+    $('sv-earth').href = googleEarthUrl(lat, lng);
+    appEl.classList.add('sv-open');
+    setTimeout(() => map.invalidateSize(), 60);
+  }
+  $('sv-close').onclick = () => {
+    appEl.classList.remove('sv-open'); $('sv-frame').src = 'about:blank';
+    if (svMarker) { map.removeLayer(svMarker); svMarker = null; }
+    setTimeout(() => map.invalidateSize(), 60);
+  };
+
   // ======================================================================
   // 3. BẢN ĐỒ CHÍNH: TUYẾN + GA
   // ======================================================================
   const LABEL_MIN_ZOOM = 13;
+  const PLAN_MIN_ZOOM = 14;
   let mainData = null;          // GeoJSON đang hiển thị
   let savedMain = null;         // { data, info } bản đang dùng (để quay lại sau khi xem trước)
   let lines = [];               // [{id, name, color}]
@@ -182,11 +309,11 @@
 
   /** Vẽ (lại) toàn bộ tuyến và ga từ một GeoJSON. */
   function renderMain(data) {
-    Object.values(groups).forEach(g => { map.removeLayer(g.track); map.removeLayer(g.stations); });
+    Object.values(groups).forEach(g => { map.removeLayer(g.track); map.removeLayer(g.stations); map.removeLayer(g.plans); });
     groups = {}; stationIndex = {}; mainData = data;
     lines = (data.metadata && data.metadata.lines) || [];
     const lineById = Object.fromEntries(lines.map(l => [l.id, l]));
-    lines.forEach(ln => { groups[ln.id] = { track: L.featureGroup(), stations: L.featureGroup(), stationList: [], length: 0 }; });
+    lines.forEach(ln => { groups[ln.id] = { track: L.featureGroup(), stations: L.featureGroup(), plans: L.featureGroup(), stationList: [], length: 0, planCount: 0 }; });
 
     data.features.forEach(f => {
       const p = f.properties || {}, g = groups[p.line], ln = lineById[p.line];
@@ -209,11 +336,21 @@
         const m = L.circleMarker(ll, { radius: 5, color: ln.color, weight: 2.5, fillColor: '#fff', fillOpacity: 1 });
         m.bindTooltip(esc(p.code), { permanent: true, direction: 'right', offset: [6, 0], className: 'st-label' });
         const xy = (p.x_vn2000 != null) ? `VN-2000: X = ${Number(p.y_vn2000).toFixed(2)}, Y = ${Number(p.x_vn2000).toFixed(2)}<br>` : '';
-        m.bindPopup(`<b>Ga ${esc(p.code)}</b><br>${esc(ln.name)}<br>${xy}WGS84: ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}<br>` +
-          `<a href="https://www.google.com/maps?q=${ll[0]},${ll[1]}" target="_blank" rel="noopener">Mở trên Google Maps</a>`);
+        const ward = p.ward ? `Địa phận: <b>${esc(p.ward)}</b>${p.ward_border ? `<br><span class="sub">Giáp ranh ${esc(p.ward_border)}</span>` : ''}<br>` : '';
+        m.bindPopup(`<b>Ga ${esc(p.code)}</b><br>${esc(ln.name)}<br>${ward}${xy}WGS84: ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}<br>` +
+          googleLinksHtml(ll[0], ll[1]));
         m.addTo(g.stations);
         g.stationList.push(p.code);
-        stationIndex[p.code] = { latlng: ll, line: p.line, marker: m };
+        stationIndex[p.code] = { latlng: ll, line: p.line, marker: m, ward: p.ward || '' };
+      } else if (p.kind === 'station_plan') {
+        // Hình vẽ mặt bằng ga (khung ga, ranh giới ga...) lấy từ bản vẽ DXF
+        const c = f.geometry.coordinates;
+        const shape = f.geometry.type === 'Polygon'
+          ? L.polygon(c[0].map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: ln.color, weight: 1.5, fillColor: ln.color, fillOpacity: 0.18 })
+          : L.polyline(c.map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: ln.color, weight: 1.5 });
+        shape.bindPopup(`<b>Mặt bằng ga ${esc(p.station || '')}</b><br>${esc(ln.name)}<br><span class="sub">Layer: ${esc(p.layer)}${p.block ? ' · Khối: ' + esc(p.block) : ''}</span>`);
+        shape.addTo(g.plans);
+        g.planCount++;
       }
     });
     buildLineList();
@@ -226,6 +363,8 @@
       const g = groups[ln.id], on = isVisible(ln.id);
       if (on) g.track.addTo(map); else map.removeLayer(g.track);
       if (on && showStations()) g.stations.addTo(map); else map.removeLayer(g.stations);
+      // Hình vẽ ga chỉ hiện khi phóng đủ gần để nhìn rõ (khung ga dài khoảng 200 m)
+      if (on && $('opt-plans').checked && map.getZoom() >= PLAN_MIN_ZOOM) g.plans.addTo(map); else map.removeLayer(g.plans);
       const cb = document.querySelector(`input[data-line="${ln.id}"]`); if (cb) cb.checked = on;
     });
     updateLabels();
@@ -240,7 +379,16 @@
     const showOv = $('opt-ovlabels').checked && z >= 15;
     Object.values(overlayLayers).forEach(o => o.layer.eachLayer(l => { const t = l.getTooltip && l.getTooltip(); if (t) t.setOpacity(showOv ? 1 : 0); }));
   }
-  map.on('zoomend', updateLabels);
+  map.on('zoomend', () => { updateLabels(); applyPlansOnly(); });
+  /** Bật/tắt riêng lớp hình ga theo mức phóng (không đụng tới tuyến và ga). */
+  function applyPlansOnly() {
+    lines.forEach(ln => {
+      const g = groups[ln.id]; if (!g) return;
+      const show = isVisible(ln.id) && $('opt-plans').checked && map.getZoom() >= PLAN_MIN_ZOOM;
+      if (show && !map.hasLayer(g.plans)) g.plans.addTo(map);
+      if (!show && map.hasLayer(g.plans)) map.removeLayer(g.plans);
+    });
+  }
 
   function buildLineList() {
     const list = $('line-list'); list.innerHTML = '';
@@ -253,11 +401,11 @@
         <div class="item-head">
           <input type="checkbox" data-line="${esc(ln.id)}">
           <span class="swatch" style="background:${esc(ln.color)}"></span>
-          <span class="item-text"><div class="item-name">${esc(ln.name)}</div><div class="item-meta">${g.length.toFixed(1)} km · ${codes.length} ga</div></span>
+          <span class="item-text"><div class="item-name">${esc(ln.name)}</div><div class="item-meta">${g.length.toFixed(1)} km · ${codes.length} ga${g.planCount ? ' · có hình ga' : ''}</div></span>
           <button class="icon-btn" data-act="zoom" title="Phóng tới tuyến">⌖</button>
           <button class="icon-btn" data-act="exp" title="Danh sách ga">▾</button>
         </div>
-        <div class="stations">${codes.map(c => `<a href="#" data-code="${esc(c)}">${esc(c)}</a>`).join('')}</div>`;
+        <div class="stations">${codes.map(c => `<a href="#" data-code="${esc(c)}" title="${esc((stationIndex[c] || {}).ward || '')}">${esc(c)}</a>`).join('')}</div>`;
       const cb = item.querySelector('input');
       const flip = () => { cb.checked = !cb.checked; cb.onchange(); };
       cb.onchange = () => { visible[ln.id] = cb.checked; applyVisibility(); };
@@ -285,6 +433,9 @@
   $('opt-stations').onchange = applyVisibility;
   $('opt-labels').onchange = updateLabels;
   $('opt-ovlabels').onchange = updateLabels;
+  $('opt-plans').checked = loadState('show-plans', true);
+  $('opt-plans').onchange = () => { saveState('show-plans', $('opt-plans').checked); applyVisibility();
+    if ($('opt-plans').checked && map.getZoom() < PLAN_MIN_ZOOM) toast('Hình vẽ mặt bằng ga hiện khi phóng tới mức ' + PLAN_MIN_ZOOM + ' trở lên.'); };
 
   function setSourceInfo(info) {
     const el = $('source-info');
@@ -629,7 +780,7 @@
     const box = $(boxId);
     const typeText = (t) => Object.entries(t).map(([k, v]) => `${v} ${k}`).join(', ');
     box.innerHTML = layers.map(l => `<label data-name="${esc(l.name.toLowerCase())}"><input type="checkbox" value="${esc(l.name)}" ${checkedSet.has(l.name) ? 'checked' : ''}>
-      <span>${esc(l.name || '(không tên)')}</span><span class="cnt" title="${esc(typeText(l.types))}">${l.total}</span></label>`).join('');
+      <span>${esc(l.name || '(không tên)')}${l.inBlocks ? ' <span class="sub">(trong khối)</span>' : ''}</span><span class="cnt" title="${esc(typeText(l.types))}">${l.total.toLocaleString('vi-VN')}</span></label>`).join('');
     $(filterId).value = '';
     $(filterId).oninput = () => {
       const q = $(filterId).value.trim().toLowerCase();
@@ -724,6 +875,9 @@
       const defaults = new Set(DxfConvert.DEFAULT_ALIGN_LAYERS);
       const lineLayers = r.layers.filter(l => l.types.LWPOLYLINE || l.types.POLYLINE || l.types.LINE || l.types.ARC || l.types.SPLINE);
       renderLayerPicker('main-layers', 'main-layer-filter', lineLayers, defaults);
+      // Layer hình ga: mọi layer có nét vẽ, kể cả layer bên trong khối (block)
+      const planLayers = r.layers.filter(l => l.total > (l.types.TEXT || 0) + (l.types.MTEXT || 0));
+      renderLayerPicker('main-plan-layers', 'main-plan-filter', planLayers, new Set(DxfConvert.DEFAULT_STATION_LAYERS));
       $('main-options').hidden = false; $('main-convert').disabled = false;
       setProgress('main-progress', 'main-status', `Đã đọc ${f.name}: ${r.layers.length} layer.`, 1);
     } catch (err) { $('main-err').textContent = 'Không đọc được file: ' + err.message; hideProgress('main-progress'); }
@@ -733,13 +887,14 @@
     if (!layers.length) { $('main-err').textContent = 'Chọn ít nhất một layer tim tuyến.'; return; }
     $('main-err').textContent = ''; $('main-convert').disabled = true;
     try {
-      const r = await converter.main({ alignLayers: layers, lon0: parseFloat($('main-lon0').value) || 105, sourceName: mainFileName },
+      const r = await converter.main({ alignLayers: layers, stationLayers: pickedLayers('main-plan-layers'), lon0: parseFloat($('main-lon0').value) || 105, sourceName: mainFileName },
         (m, fr) => setProgress('main-progress', 'main-status', m, fr));
       const md = r.data.metadata;
       $('main-result').hidden = false;
-      $('main-result').innerHTML = `<table class="sum"><tr><th>Tuyến</th><th style="text-align:right">Chiều dài</th><th style="text-align:right">Số ga</th></tr>` +
-        md.summary.map(s => `<tr><td>${esc(s.name)}</td><td class="n">${s.km.toFixed(1)} km</td><td class="n">${s.stations}</td></tr>`).join('') + '</table>' +
+      $('main-result').innerHTML = `<table class="sum"><tr><th>Tuyến</th><th style="text-align:right">Chiều dài</th><th style="text-align:right">Số ga</th><th style="text-align:right">Nét hình ga</th></tr>` +
+        md.summary.map(s => `<tr><td>${esc(s.name)}</td><td class="n">${s.km.toFixed(1)} km</td><td class="n">${s.stations}</td><td class="n">${s.plans || 0}</td></tr>`).join('') + '</table>' +
         (md.warnings.length ? `<div class="warn"><b>Lưu ý:</b><br>${md.warnings.map(esc).join('<br>')}</div>` : '');
+      await enrichWards(r.data);   // tên xã, phường cho từng ga
       const d = new Date(); const p = (n) => String(n).padStart(2, '0');
       startPreview({ type: 'chinh', data: r.data, name: `${mainFileName.replace(/\.dxf$/i, '')} (${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()})`, note: '' });
       $('main-status').textContent = 'Đã chuyển đổi. Kiểm tra trên bản đồ rồi bấm "Lưu lên máy chủ" ở thanh màu vàng phía trên.';
@@ -826,7 +981,12 @@
   // ======================================================================
   function buildStationSearch() {
     const dl = $('station-codes'); dl.innerHTML = '';
-    Object.keys(stationIndex).sort(cmpCodes).forEach(c => { const o = document.createElement('option'); o.value = c; dl.appendChild(o); });
+    Object.keys(stationIndex).sort(cmpCodes).forEach(c => {
+      const o = document.createElement('option'); o.value = c; o.label = stationIndex[c].ward || ''; dl.appendChild(o);
+    });
+    // Tên xã, phường có ga để tìm theo địa danh
+    [...new Set(Object.values(stationIndex).map(s => s.ward).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'))
+      .forEach(w => { const o = document.createElement('option'); o.value = w; dl.appendChild(o); });
   }
   function gotoStation(code) {
     const s = stationIndex[code]; if (!s) return;
@@ -840,14 +1000,110 @@
     const q = $('search').value.trim().toUpperCase(); if (!q) return;
     const keys = Object.keys(stationIndex);
     const hit = keys.find(c => c.toUpperCase() === q) || keys.find(c => c.toUpperCase().startsWith(q));
-    if (hit) gotoStation(hit); else toast('Không tìm thấy ga ' + q);
+    if (hit) { gotoStation(hit); return; }
+    // Không phải mã ga: tìm theo tên xã, phường (bỏ dấu để gõ không dấu vẫn tìm được)
+    const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toUpperCase().replace(/^(PHUONG|XA)\s+/, '');
+    const pq = plain(q);
+    const inWard = keys.filter(c => stationIndex[c].ward && plain(stationIndex[c].ward).includes(pq)).sort(cmpCodes);
+    if (!inWard.length) { toast('Không tìm thấy ga hoặc xã, phường "' + $('search').value + '"'); return; }
+    const b = L.latLngBounds(inWard.map(c => stationIndex[c].latlng));
+    map.fitBounds(b.pad(0.5), { maxZoom: 15 });
+    toast(`${stationIndex[inWard[0]].ward}: ${inWard.length} ga — ${inWard.join(', ')}`, 8000);
   });
+
+  // ---------- Ranh giới xã, phường (126 đơn vị hành chính cấp xã của Hà Nội từ 01/7/2025) ----------
+  let wardLayer = null;
+  /** Nạp data/wards.js khi cần (khoảng 0,5 MB), chạy được cả khi mở trang bằng file:// */
+  function loadWards() {
+    if (window.HANOI_WARDS) return Promise.resolve(window.HANOI_WARDS);
+    return new Promise((ok, fail) => {
+      const sc = document.createElement('script'); sc.src = 'data/wards.js';
+      sc.onload = () => ok(window.HANOI_WARDS); sc.onerror = () => fail(new Error('Không tải được data/wards.js'));
+      document.head.appendChild(sc);
+    });
+  }
+  async function showWards(on) {
+    saveState('show-wards', on);
+    if (!on) { if (wardLayer) map.removeLayer(wardLayer); return; }
+    try {
+      const data = await loadWards();
+      if (!wardLayer) {
+        wardLayer = L.geoJSON(data, {
+          renderer: canvasRenderer, interactive: true,
+          style: () => ({ color: '#6b7280', weight: 1.2, dashArray: '5 4', fill: true, fillOpacity: 0.02 }),
+          onEachFeature: (f, l) => {
+            l.bindTooltip(esc(f.properties.name), { sticky: true, className: 'st-label' });
+            const list = Object.keys(stationIndex).filter(c => stationIndex[c].ward === f.properties.name).sort(cmpCodes);
+            l.bindPopup(`<b>${esc(f.properties.name)}</b><br>Mã ĐVHC: ${esc(f.properties.code)}` +
+              (f.properties.area_km2 ? `<br>Diện tích: ${Number(f.properties.area_km2).toLocaleString('vi-VN')} km²` : '') +
+              `<br>Ga trên địa bàn: ${list.length ? esc(list.join(', ')) : 'không có'}`);
+          }
+        });
+      }
+      wardLayer.addTo(map); wardLayer.bringToBack();
+    } catch (e) { toast(e.message, 5000); $('opt-wards').checked = false; }
+  }
+  $('opt-wards').checked = loadState('show-wards', false);
+  $('opt-wards').onchange = () => showWards($('opt-wards').checked);
+
+  /** Gán tên xã, phường cho các ga của một bản đồ mới chuyển đổi từ DXF (điểm thuộc đa giác). */
+  async function enrichWards(data) {
+    let wards;
+    try { wards = await loadWards(); } catch (e) { return; }
+    const inRing = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i], [xj, yj] = r[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+    data.features.forEach(f => {
+      if (f.properties.kind !== 'station') return;
+      const [x, y] = f.geometry.coordinates;
+      const w = wards.features.find(w => w.geometry.coordinates.some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h))));
+      if (w) { f.properties.ward = w.properties.name; f.properties.ward_code = w.properties.code; }
+    });
+  }
+
+  // ---------- Xuất KML để mở bằng Google Earth ----------
+  function exportKml() {
+    const kc = (hex) => { const h = hex.replace('#', ''); return 'ff' + h.slice(4, 6) + h.slice(2, 4) + h.slice(0, 2); };
+    const x = (t) => esc(t);
+    const coord = (c) => c[0] + ',' + c[1] + ',0';
+    let out = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Quy hoạch 5 tuyến ĐSĐT Hà Nội</name>';
+    lines.forEach(ln => {
+      out += `<Style id="s${ln.id}"><LineStyle><color>${kc(ln.color)}</color><width>4</width></LineStyle><PolyStyle><color>66${kc(ln.color).slice(2)}</color></PolyStyle><IconStyle><color>${kc(ln.color)}</color></IconStyle></Style>`;
+    });
+    lines.forEach(ln => {
+      if (!isVisible(ln.id)) return;
+      out += `<Folder><name>${x(ln.name)}</name>`;
+      mainData.features.filter(f => f.properties.line === ln.id).forEach(f => {
+        const p = f.properties, g = f.geometry;
+        if (p.kind === 'line' || p.kind === 'gap') {
+          out += `<Placemark><name>${x(ln.name)}${p.branch ? ' (nhánh)' : ''}</name><styleUrl>#s${ln.id}</styleUrl><MultiGeometry>` +
+            g.coordinates.map(ls => `<LineString><tessellate>1</tessellate><coordinates>${ls.map(coord).join(' ')}</coordinates></LineString>`).join('') + '</MultiGeometry></Placemark>';
+        } else if (p.kind === 'station') {
+          out += `<Placemark><name>${x(p.code)}</name><description>${x(ln.name)}${p.ward ? ' – ' + x(p.ward) : ''}</description><styleUrl>#s${ln.id}</styleUrl><Point><coordinates>${coord(g.coordinates)}</coordinates></Point></Placemark>`;
+        } else if (p.kind === 'station_plan') {
+          const geom = g.type === 'Polygon'
+            ? `<Polygon><outerBoundaryIs><LinearRing><coordinates>${g.coordinates[0].map(coord).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon>`
+            : `<LineString><coordinates>${g.coordinates.map(coord).join(' ')}</coordinates></LineString>`;
+          out += `<Placemark><name>Mặt bằng ga ${x(p.station || '')}</name><styleUrl>#s${ln.id}</styleUrl>${geom}</Placemark>`;
+        }
+      });
+      out += '</Folder>';
+    });
+    out += '</Document></kml>';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.google-earth.kml+xml' }));
+    a.download = 'Quy_hoach_5_tuyen_DSDT_Ha_Noi.kml'; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast('Đã tải file KML. Mở Google Earth → Dự án → Mở → Nhập tệp KML từ máy tính.', 7000);
+  }
+  $('btn-kml').onclick = exportKml;
 
   map.on('mousemove', e => { $('coords').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`; });
 
   // Khởi động: vẽ dữ liệu gốc ngay, rồi thay bằng bản trên máy chủ (nếu có)
   setBasemap(loadState('base', 'light'));
   renderMain(window.METRO_DATA);
+  if ($('opt-wards').checked) showWards(true);
   setSourceInfo(null);
   fitVisible();
   renderUserbar();
