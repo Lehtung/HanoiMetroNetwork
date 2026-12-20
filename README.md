@@ -24,8 +24,9 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật 5 t
   (chọn layer ở bước 4 khi cập nhật bản đồ từ DXF), mỗi nét được gắn tên depot theo hồ sơ ở gần.
 - **📍 Tìm theo toạ độ**: một điểm hoặc dán danh sách nhiều điểm (từ Excel), hệ WGS84 hoặc VN-2000 với lựa chọn
   kinh tuyến trục (105°00' Hà Nội, 105°30' Bắc Ninh, …, múi 3° hoặc 6°).
-- **📏 Đo khoảng cách, diện tích** (nút trên bản đồ): bấm lần lượt các điểm, nhãn khoảng cách cộng dồn ở từng điểm,
-  bấm gần ga thì bắt dính vào ga; "Khép kín" tính chu vi, diện tích; Backspace bỏ điểm cuối, bấm đúp / Enter kết thúc.
+- **📏 Đo khoảng cách** và **⬠ Đo diện tích** (hai nút trên bản đồ): bấm lần lượt các điểm (bắt dính vào ga khi bấm gần ga),
+  bấm đúp / Enter / Xong để kết thúc. Mỗi lần đo thành một đối tượng nằm lại trên bản đồ và trong danh sách "Đã đo";
+  bấm vào đối tượng (trên bản đồ hoặc trong danh sách) để chọn rồi **Xoá đối tượng đã chọn** (hoặc phím Delete, hoặc 🗑).
 - Bật/tắt từng tuyến; Hiện tất cả / Ẩn tất cả / Xem toàn bộ; ⌖ phóng tới tuyến; ▾ danh sách ga.
 - Nền bản đồ giống app Metro Simulation (Esri ArcGIS Online, không cần khoá API):
   Bản đồ nền, Nền sáng, Nền tối, Ảnh vệ tinh (kèm tên đường, địa danh), Nền địa hình, Không nền, Nền tự khai.

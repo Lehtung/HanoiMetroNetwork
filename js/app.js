@@ -200,8 +200,11 @@
       const pn = L.DomUtil.create('a', 'map-btn', box);
       pn.href = '#'; pn.title = 'Ẩn/hiện bảng điều khiển'; pn.textContent = '◧'; pn.id = 'btn-panel';
       const ms = L.DomUtil.create('a', 'map-btn', box);
-      ms.href = '#'; ms.title = 'Đo khoảng cách, diện tích'; ms.textContent = '📏'; ms.id = 'btn-measure';
-      L.DomEvent.on(ms, 'click', (e) => { L.DomEvent.preventDefault(e); setMeasuring(!measuring); });
+      ms.href = '#'; ms.title = 'Đo khoảng cách'; ms.textContent = '📏'; ms.id = 'btn-measure';
+      L.DomEvent.on(ms, 'click', (e) => { L.DomEvent.preventDefault(e); ms.blur(); setMeasureMode(measureMode === 'line' ? null : 'line'); });
+      const ar = L.DomUtil.create('a', 'map-btn', box);
+      ar.href = '#'; ar.title = 'Đo diện tích'; ar.textContent = '⬠'; ar.id = 'btn-area';
+      L.DomEvent.on(ar, 'click', (e) => { L.DomEvent.preventDefault(e); ar.blur(); setMeasureMode(measureMode === 'area' ? null : 'area'); });
       const sv = L.DomUtil.create('a', 'map-btn', box);
       sv.href = '#'; sv.title = 'Xem Street View: bấm nút này rồi bấm vào một điểm trên bản đồ'; sv.textContent = '🚶'; sv.id = 'btn-sv';
       L.DomEvent.disableClickPropagation(box);
@@ -231,15 +234,19 @@
   }
   $('toggle-panel').onclick = () => $('panel').classList.toggle('show');
 
-  // ---------- Đo khoảng cách, diện tích ----------
-  // Bấm nút 📏 rồi bấm lần lượt các điểm. Mỗi điểm có nhãn khoảng cách cộng dồn; đường "chun" theo chuột cho
-  // biết đoạn đang đo. Bấm gần ga (trong 15 px) thì điểm bắt dính vào ga. Bấm đúp / nút Xong để kết thúc một
-  // đường đo (có thể đo tiếp đường khác); "Khép kín" tính thêm chu vi và diện tích.
-  // Khoảng cách tính trên mặt cầu (Leaflet map.distance), đủ chính xác cho phạm vi thành phố.
-  let measuring = false;
-  const measureLayer = L.featureGroup();     // các đường đo đã xong
-  let mPts = [], mLine = null, mRubber = null, mVertices = [], mFill = null;
-  const MEASURE_COLOR = '#ea580c';
+  // ---------- Đo khoảng cách, đo diện tích ----------
+  // Nút 📏 (khoảng cách) hoặc ⬠ (diện tích) trên bản đồ, rồi bấm lần lượt các điểm. Bấm gần ga (15 px) thì bắt
+  // dính vào ga. Bấm đúp / Enter / nút Xong để kết thúc. Mỗi lần đo xong thành một "đối tượng đo" nằm lại trên
+  // bản đồ và trong danh sách "Đã đo": bấm vào đối tượng (trên bản đồ hoặc trong danh sách) để chọn, rồi bấm
+  // "Xoá đối tượng đã chọn" (hoặc phím Delete, hoặc nút Xoá trong bảng thông tin của đối tượng).
+  // Khoảng cách tính trên mặt cầu (map.distance); diện tích chiếu phẳng quanh trọng tâm — đủ chính xác ở quy mô thành phố.
+  let measureMode = null;                 // 'line' | 'area' | null (tắt)
+  let measuring = false;                  // = measureMode !== null (giữ tên cũ cho các phần khác dùng)
+  const measureLayer = L.featureGroup();  // các đối tượng đo đã xong
+  const measures = [];                    // [{id, type, pts:[LatLng], group, shape, value, perimeter}]
+  let measureSeq = 0, selectedMeasure = null, skipMapClickUntil = 0;
+  let mPts = [], mLine = null, mFill = null, mRubber = null, mVertices = [];
+  const MEASURE_COLOR = '#ea580c', SELECT_COLOR = '#2563eb';
 
   const fmtLen = (m) => m < 1000 ? m.toFixed(m < 100 ? 1 : 0) + ' m' : (m / 1000).toLocaleString('vi-VN', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' km';
   const fmtArea = (a) => a < 1e6 ? Math.round(a).toLocaleString('vi-VN') + ' m² (' + (a / 1e4).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' ha)'
@@ -252,7 +259,7 @@
     if (closed && pts.length > 2) d += map.distance(pts[pts.length - 1].ll, pts[0].ll);
     return d;
   }
-  /** Diện tích đa giác (m²), chiếu phẳng quanh trọng tâm — sai số không đáng kể ở quy mô vài chục km. */
+  /** Diện tích đa giác (m²), chiếu phẳng quanh trọng tâm. */
   function polyArea(pts) {
     if (pts.length < 3) return 0;
     const lat0 = pts.reduce((s, p) => s + p.ll.lat, 0) / pts.length, k = Math.PI / 180 * 6371008.8;
@@ -261,6 +268,7 @@
     for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) a += (xy[j][0] + xy[i][0]) * (xy[j][1] - xy[i][1]);
     return Math.abs(a / 2);
   }
+  const centerOf = (pts) => L.latLng(pts.reduce((s, p) => s + p.ll.lat, 0) / pts.length, pts.reduce((s, p) => s + p.ll.lng, 0) / pts.length);
   /** Bắt dính vào ga gần nhất trong 15 px (nếu có). */
   function snapToStation(latlng) {
     const p = map.latLngToContainerPoint ? map.latLngToContainerPoint(latlng) : null;
@@ -276,86 +284,201 @@
     return best ? { ll: L.latLng(stationIndex[best].latlng[0], stationIndex[best].latlng[1]), code: best } : { ll: latlng, code: '' };
   }
 
-  function updateMeasureBox() {
-    const closed = $('measure-area').checked && mPts.length > 2;
-    if (!mPts.length) { $('measure-total').innerHTML = 'Bấm lên bản đồ để đặt điểm đầu.'; return; }
-    const total = pathLen(mPts, false);
-    let h = `Tổng chiều dài: <b>${fmtLen(total)}</b><br><span class="sub">${mPts.length} điểm, ${Math.max(0, mPts.length - 1)} đoạn</span>`;
-    const st = mPts.filter(p => p.code).map(p => p.code);
-    if (st.length) h += `<br><span class="sub">Qua ga: ${esc(st.join(' → '))}</span>`;
-    if (closed) h += `<br>Chu vi: <b>${fmtLen(pathLen(mPts, true))}</b><br>Diện tích: <b>${fmtArea(polyArea(mPts))}</b>`;
-    $('measure-total').innerHTML = h;
+  // ---- Lần đo đang vẽ ----
+  function clearCurrentDrawing() {
+    [mLine, mFill, mRubber, ...mVertices].forEach(l => l && map.removeLayer(l));
+    mLine = mFill = mRubber = null; mVertices = [];
   }
-  /** Vẽ lại đường đang đo, nhãn từng điểm, vùng tô khi khép kín. */
-  function redrawMeasure() {
-    const lls = mPts.map(p => p.ll);
-    const closed = $('measure-area').checked && mPts.length > 2;
-    if (!mLine) mLine = L.polyline([], { color: MEASURE_COLOR, weight: 3, dashArray: '8 5', interactive: false }).addTo(map);
-    mLine.setLatLngs(closed ? lls.concat([lls[0]]) : lls);
-    if (mFill) { map.removeLayer(mFill); mFill = null; }
-    if (closed) mFill = L.polygon(lls, { stroke: false, fillColor: MEASURE_COLOR, fillOpacity: 0.12, interactive: false }).addTo(map);
-    mVertices.forEach(v => map.removeLayer(v)); mVertices = [];
+  function updateMeasureBox() {
+    const area = measureMode === 'area';
+    $('measure-title').textContent = area ? '⬠ Đo diện tích' : '📏 Đo khoảng cách';
+    $('measure-mode-line').classList.toggle('on', !area); $('measure-mode-area').classList.toggle('on', area);
+    $('measure-hint').innerHTML = area
+      ? 'Bấm lần lượt các đỉnh của vùng (ít nhất 3 điểm). Bấm đúp, Enter hoặc nút <b>Xong</b> để khép vùng.'
+      : 'Bấm để thêm điểm (bấm gần ga sẽ bắt dính vào ga). Bấm đúp, Enter hoặc nút <b>Xong</b> để kết thúc.';
+    let h;
+    if (!mPts.length) h = area ? 'Bấm lên bản đồ để đặt đỉnh đầu tiên.' : 'Bấm lên bản đồ để đặt điểm đầu.';
+    else if (area) {
+      h = `${mPts.length} đỉnh` + (mPts.length >= 3 ? `<br>Diện tích: <b>${fmtArea(polyArea(mPts))}</b><br>Chu vi: <b>${fmtLen(pathLen(mPts, true))}</b>` : '<br><span class="sub">Cần ít nhất 3 đỉnh.</span>');
+    } else {
+      h = `Tổng chiều dài: <b>${fmtLen(pathLen(mPts, false))}</b><br><span class="sub">${mPts.length} điểm, ${mPts.length - 1} đoạn</span>`;
+      const st = mPts.filter(p => p.code).map(p => p.code);
+      if (st.length) h += `<br><span class="sub">Qua ga: ${esc(st.join(' → '))}</span>`;
+    }
+    $('measure-total').innerHTML = h;
+    $('measure-undo').disabled = !mPts.length; $('measure-done').disabled = !mPts.length;
+  }
+  function redrawCurrent() {
+    const lls = mPts.map(p => p.ll), area = measureMode === 'area';
+    [mLine, mFill, ...mVertices].forEach(l => l && map.removeLayer(l)); mLine = mFill = null; mVertices = [];
+    if (area && lls.length >= 3) mFill = L.polygon(lls, { color: MEASURE_COLOR, weight: 2.5, dashArray: '8 5', fillColor: MEASURE_COLOR, fillOpacity: 0.15, interactive: false }).addTo(map);
+    else mLine = L.polyline(lls, { color: MEASURE_COLOR, weight: 3, dashArray: '8 5', interactive: false }).addTo(map);
     let cum = 0;
     mPts.forEach((p, i) => {
       if (i) cum += map.distance(mPts[i - 1].ll, p.ll);
       const v = L.circleMarker(p.ll, { radius: 4, color: MEASURE_COLOR, weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(map);
-      v.bindTooltip((p.code ? esc(p.code) + ' · ' : '') + (i ? fmtLen(cum) : 'Điểm đầu'), { permanent: true, direction: 'top', offset: [0, -6], className: 'measure-label' });
+      if (!area) v.bindTooltip((p.code ? esc(p.code) + ' · ' : '') + (i ? fmtLen(cum) : 'Điểm đầu'), { permanent: true, direction: 'top', offset: [0, -6], className: 'measure-label' });
       mVertices.push(v);
     });
     updateMeasureBox();
   }
-  /** Kết thúc đường đang đo: giữ lại trên bản đồ (nhóm measureLayer) để đo đường khác. */
+
+  // ---- Đối tượng đo đã xong ----
+  function measureSummary(m) {
+    return m.type === 'area' ? `Diện tích ${fmtArea(m.value)} · chu vi ${fmtLen(m.perimeter)}` : `Khoảng cách ${fmtLen(m.value)}`;
+  }
+  /** Tạo đối tượng đo từ các điểm vừa đặt (đủ điểm mới tạo). */
   function finishMeasure() {
     if (mRubber) { map.removeLayer(mRubber); mRubber = null; }
-    if (mPts.length >= 2) {
-      [mLine, mFill, ...mVertices].forEach(l => { if (l) { map.removeLayer(l); l.addTo(measureLayer); } });
-      const closed = $('measure-area').checked && mPts.length > 2;
-      toast('Đã đo: ' + fmtLen(pathLen(mPts, false)) + (closed ? ' · diện tích ' + fmtArea(polyArea(mPts)) : ''), 6000);
-    } else [mLine, mFill, ...mVertices].forEach(l => l && map.removeLayer(l));
-    mPts = []; mLine = null; mFill = null; mVertices = [];
-    updateMeasureBox();
+    const area = measureMode === 'area';
+    if ((area && mPts.length >= 3) || (!area && mPts.length >= 2)) {
+      const id = ++measureSeq, pts = mPts.slice(), lls = pts.map(p => p.ll);
+      const m = { id, type: area ? 'area' : 'line', pts, group: L.featureGroup() };
+      if (area) { m.value = polyArea(pts); m.perimeter = pathLen(pts, true); }
+      else m.value = pathLen(pts, false);
+      m.shape = area
+        ? L.polygon(lls, { color: MEASURE_COLOR, weight: 2.5, dashArray: '8 5', fillColor: MEASURE_COLOR, fillOpacity: 0.15 })
+        : L.polyline(lls, { color: MEASURE_COLOR, weight: 4, dashArray: '8 5' });
+      m.shape.addTo(m.group);
+      if (area) {
+        const lab = L.circleMarker(centerOf(pts), { radius: 0, opacity: 0, fillOpacity: 0, interactive: false }).addTo(m.group);
+        lab.bindTooltip(`#${id} · ${fmtArea(m.value)}`, { permanent: true, direction: 'center', className: 'measure-label' });
+      } else {
+        let cum = 0;
+        pts.forEach((p, i) => {
+          if (i) cum += map.distance(pts[i - 1].ll, p.ll);
+          const v = L.circleMarker(p.ll, { radius: 3.5, color: MEASURE_COLOR, weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(m.group);
+          if (i === pts.length - 1 || p.code) v.bindTooltip((p.code ? esc(p.code) + ' · ' : '') + (i ? (i === pts.length - 1 ? `#${id} · ` : '') + fmtLen(cum) : 'Điểm đầu'), { permanent: true, direction: 'top', offset: [0, -6], className: 'measure-label' });
+        });
+      }
+      // Bấm vào đối tượng: chọn nó (không thêm điểm đo, trừ khi đang đặt điểm cho lần đo mới)
+      m.shape.on('click', (e) => {
+        if (measureMode && mPts.length) return;           // đang đo dở: cho bấm xuyên để thêm điểm
+        skipMapClickUntil = Date.now() + 300;
+        selectMeasure(id, e.latlng);
+      });
+      m.group.addTo(measureLayer);
+      measures.push(m);
+      toast('Đã đo #' + id + ': ' + measureSummary(m), 6000);
+    }
+    clearCurrentDrawing(); mPts = [];
+    renderMeasureList(); updateMeasureBox();
   }
-  function clearMeasure() {
-    finishMeasure(); measureLayer.clearLayers(); updateMeasureBox();
+  function styleMeasure(m, sel) {
+    m.shape.setStyle({ color: sel ? SELECT_COLOR : MEASURE_COLOR, fillColor: sel ? SELECT_COLOR : MEASURE_COLOR, weight: sel ? 5 : (m.type === 'area' ? 2.5 : 4), dashArray: sel ? null : '8 5' });
+    if (sel && m.shape.bringToFront) m.shape.bringToFront();
   }
-  function setMeasuring(on) {
-    if (on && pickStreetView) setPickStreetView(false);
-    measuring = on;
-    $('btn-measure').classList.toggle('active', on);
-    appEl.classList.toggle('measuring', on);
-    if (on) { if (!map.hasLayer(measureLayer)) measureLayer.addTo(map); map.doubleClickZoom.disable(); updateMeasureBox(); }
-    else { finishMeasure(); map.doubleClickZoom.enable(); }
+  /** Chọn một đối tượng đo; mở bảng thông tin có nút Xoá. */
+  function selectMeasure(id, at) {
+    measures.forEach(m => styleMeasure(m, m.id === id));
+    selectedMeasure = id;
+    const m = measures.find(x => x.id === id);
+    renderMeasureList();
+    if (!m) return;
+    const pos = at || (m.type === 'area' ? centerOf(m.pts) : m.pts[Math.floor(m.pts.length / 2)].ll);
+    const st = m.pts.filter(p => p.code).map(p => p.code);
+    L.popup({ maxWidth: 300 }).setLatLng(pos).setContent(
+      `<b>Đo #${m.id}: ${m.type === 'area' ? 'diện tích' : 'khoảng cách'}</b><br>${measureSummary(m)}` +
+      `<br><span class="sub">${m.pts.length} ${m.type === 'area' ? 'đỉnh' : 'điểm'}${st.length ? ' · qua ga ' + esc(st.join(' → ')) : ''}</span>` +
+      `<div style="margin-top:6px"><button class="btn danger" data-del-measure="${m.id}">🗑 Xoá đối tượng này</button></div>`).openOn(map);
   }
+  function deleteMeasure(id) {
+    const i = measures.findIndex(m => m.id === id);
+    if (i < 0) return;
+    measureLayer.removeLayer(measures[i].group);
+    measures.splice(i, 1);
+    if (selectedMeasure === id) { selectedMeasure = null; map.closePopup(); }
+    renderMeasureList();
+    toast('Đã xoá đối tượng đo #' + id + '.', 2500);
+  }
+  function clearAllMeasures() {
+    clearCurrentDrawing(); mPts = [];
+    measures.forEach(m => measureLayer.removeLayer(m.group)); measures.length = 0;
+    selectedMeasure = null; map.closePopup();
+    renderMeasureList(); updateMeasureBox();
+  }
+  /** Danh sách "Đã đo" trong hộp đo: bấm dòng để chọn, 🗑 để xoá ngay. */
+  function renderMeasureList() {
+    const box = $('measure-list'); box.innerHTML = '';
+    measures.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'ml-item' + (m.id === selectedMeasure ? ' sel' : '');
+      row.innerHTML = `<span>${m.type === 'area' ? '⬠' : '📏'}</span><span class="ml-txt"><b>#${m.id}</b> ${esc(measureSummary(m))}</span>` +
+        `<button class="ml-del" title="Xoá đối tượng này">🗑</button>`;
+      row.onclick = (e) => {
+        if (e.target.closest('.ml-del')) { deleteMeasure(m.id); return; }
+        selectMeasure(m.id);
+        map.fitBounds(m.shape.getBounds().pad(0.3), { maxZoom: 17 });
+      };
+      box.appendChild(row);
+    });
+    $('measure-del').disabled = !measures.some(m => m.id === selectedMeasure);
+    $('measure-clear').disabled = !measures.length && !mPts.length;
+  }
+
+  /** Bật chế độ đo ('line' | 'area') hoặc tắt (null). Các đối tượng đã đo vẫn nằm lại trên bản đồ. */
+  function setMeasureMode(mode) {
+    if (mode && pickStreetView) setPickStreetView(false);
+    if (mPts.length) finishMeasure();          // đổi chế độ khi đang đo dở: kết thúc lần đo đó
+    measureMode = mode; measuring = !!mode;
+    $('btn-measure').classList.toggle('active', mode === 'line');
+    $('btn-area').classList.toggle('active', mode === 'area');
+    appEl.classList.toggle('measuring', !!mode);
+    if (mode) { if (!map.hasLayer(measureLayer)) measureLayer.addTo(map); map.doubleClickZoom.disable(); }
+    else map.doubleClickZoom.enable();
+    updateMeasureBox(); renderMeasureList();
+  }
+  // Giữ tên cũ (Street View gọi khi bật chế độ chọn điểm)
+  const setMeasuring = (on) => setMeasureMode(on ? (measureMode || 'line') : null);
+
   map.on('click', (e) => {
-    if (!measuring) return;
+    if (!measureMode || Date.now() < skipMapClickUntil) return;
     map.closePopup();
+    if (selectedMeasure !== null) { measures.forEach(m => styleMeasure(m, false)); selectedMeasure = null; renderMeasureList(); }
     const p = snapToStation(e.latlng);
     const last = mPts[mPts.length - 1];
     if (last && map.distance(last.ll, p.ll) < 0.01) return;   // bấm trùng điểm cuối (bấm đúp)
-    mPts.push(p); redrawMeasure();
+    mPts.push(p); redrawCurrent();
   });
-  map.on('dblclick', () => { if (measuring) finishMeasure(); });
+  map.on('dblclick', () => { if (measureMode) finishMeasure(); });
   map.on('mousemove', (e) => {
-    if (!measuring || !mPts.length) return;
+    if (!measureMode || !mPts.length) return;
     const last = mPts[mPts.length - 1].ll, seg = map.distance(last, e.latlng);
+    const area = measureMode === 'area';
+    const rubberPts = area && mPts.length >= 2 ? [last, e.latlng, mPts[0].ll] : [last, e.latlng];
     if (!mRubber) {
-      mRubber = L.polyline([last, e.latlng], { color: MEASURE_COLOR, weight: 2, opacity: 0.7, dashArray: '3 5', interactive: false }).addTo(map);
+      mRubber = L.polyline(rubberPts, { color: MEASURE_COLOR, weight: 2, opacity: 0.7, dashArray: '3 5', interactive: false }).addTo(map);
       mRubber.bindTooltip('', { sticky: true, className: 'measure-label', direction: 'right', offset: [12, 0] });
     }
-    mRubber.setLatLngs([last, e.latlng]);
-    if (mRubber.setTooltipContent) mRubber.setTooltipContent('Đoạn: ' + fmtLen(seg) + ' · Tổng: ' + fmtLen(pathLen(mPts, false) + seg));
+    mRubber.setLatLngs(rubberPts);
+    const tmp = mPts.concat([{ ll: e.latlng }]);
+    const txt = area
+      ? (tmp.length >= 3 ? 'Diện tích: ' + fmtArea(polyArea(tmp)) : 'Đoạn: ' + fmtLen(seg))
+      : 'Đoạn: ' + fmtLen(seg) + ' · Tổng: ' + fmtLen(pathLen(mPts, false) + seg);
+    if (mRubber.setTooltipContent) mRubber.setTooltipContent(txt);
   });
-  $('measure-undo').onclick = () => { mPts.pop(); if (!mPts.length && mRubber) { map.removeLayer(mRubber); mRubber = null; } redrawMeasure(); };
+  $('measure-undo').onclick = () => { mPts.pop(); if (!mPts.length && mRubber) { map.removeLayer(mRubber); mRubber = null; } redrawCurrent(); };
   $('measure-done').onclick = finishMeasure;
-  $('measure-clear').onclick = clearMeasure;
-  $('measure-close').onclick = () => setMeasuring(false);
-  $('measure-area').onchange = () => { if (mPts.length) redrawMeasure(); else updateMeasureBox(); };
+  $('measure-del').onclick = () => { if (selectedMeasure !== null) deleteMeasure(selectedMeasure); };
+  $('measure-clear').onclick = () => { if (!measures.length || confirmClear()) clearAllMeasures(); };
+  const confirmClear = () => measures.length < 2 || window.confirm('Xoá tất cả ' + measures.length + ' đối tượng đã đo?');
+  $('measure-close').onclick = () => setMeasureMode(null);
+  $('measure-mode-line').onclick = () => setMeasureMode('line');
+  $('measure-mode-area').onclick = () => setMeasureMode('area');
+  // Nút "Xoá đối tượng này" trong bảng thông tin của đối tượng đo
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest && ev.target.closest('[data-del-measure]');
+    if (b) { ev.preventDefault(); deleteMeasure(Number(b.getAttribute('data-del-measure'))); }
+  });
   document.addEventListener('keydown', (e) => {
-    if (!measuring || ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target.tagName || ''))) return;
-    if (e.key === 'Escape') { if (mPts.length) finishMeasure(); else setMeasuring(false); }
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target.tagName || ''))) return;
+    if ((e.key === 'Delete' || (e.key === 'Backspace' && !mPts.length)) && selectedMeasure !== null) { e.preventDefault(); deleteMeasure(selectedMeasure); return; }
+    if (!measureMode) return;
+    if (e.key === 'Escape') { if (mPts.length) finishMeasure(); else setMeasureMode(null); }
     else if (e.key === 'Backspace') { e.preventDefault(); $('measure-undo').click(); }
     else if (e.key === 'Enter') finishMeasure();
   });
+  measureLayer.addTo(map);
 
   // ---------- Google Street View và Google Earth ----------
   // Có khoá: nhúng Street View bằng Maps Embed API (miễn phí, không giới hạn lượt).
@@ -1697,7 +1820,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261220f', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261220g', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn

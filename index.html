@@ -95,6 +95,19 @@
   #measure-total { font-size: 14px; margin: 2px 0 4px; line-height: 1.45; }
   .mb-hint { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
   .mb-btns { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .mb-tabs { display: flex; gap: 5px; margin: 2px 0 6px; }
+  .mb-tabs .btn { flex: 1; padding: 4px 6px; font-size: 12px; }
+  .mb-tabs .btn.on { background: #ffedd5; border-color: #ea580c; color: #9a3412; font-weight: 600; }
+  .mb-list-head { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+  #measure-list { max-height: 150px; overflow: auto; margin-top: 3px; }
+  #measure-list:empty::after { content: 'Chưa có.'; font-size: 12px; color: var(--muted); }
+  .ml-item { display: flex; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+  .ml-item:hover { background: #fff7ed; }
+  .ml-item.sel { background: #dbeafe; outline: 1px solid #2563eb; }
+  .ml-item .ml-txt { flex: 1; }
+  .ml-item .ml-del { border: 0; background: none; cursor: pointer; font-size: 13px; padding: 0 2px; }
+  .btn.danger:not(:disabled) { color: #b42318; border-color: #fda29b; }
+  .btn:disabled { opacity: .5; cursor: default; }
   .mb-btns .btn { padding: 4px 8px; font-size: 12px; }
   #app.measuring #map { cursor: crosshair; }
   .measure-label { background: rgba(255,255,255,.92); border: 1px solid #ea580c; color: #9a3412; font-weight: 600; font-size: 11.5px; padding: 1px 5px; border-radius: 4px; box-shadow: none; white-space: nowrap; }
@@ -274,14 +287,22 @@
   <div id="map"></div>
   <!-- Hộp đo khoảng cách (hiện khi bật công cụ 📏) -->
   <div id="measure-box">
-    <div class="mb-head"><b>📏 Đo khoảng cách</b><button class="mb-x" id="measure-close" title="Tắt công cụ đo (Esc)">✕</button></div>
+    <div class="mb-head"><b id="measure-title">📏 Đo khoảng cách</b><button class="mb-x" id="measure-close" title="Tắt công cụ đo (Esc)">✕</button></div>
+    <div class="mb-tabs">
+      <button class="btn" id="measure-mode-line" title="Đo chiều dài đường gấp khúc">📏 Khoảng cách</button>
+      <button class="btn" id="measure-mode-area" title="Đo diện tích, chu vi một vùng">⬠ Diện tích</button>
+    </div>
     <div id="measure-total">Bấm lên bản đồ để đặt điểm đầu.</div>
-    <div class="mb-hint">Bấm để thêm điểm (bấm gần ga sẽ bắt dính vào ga). Bấm đúp hoặc nút <b>Xong</b> để kết thúc một đường đo.</div>
-    <label class="opt"><input type="checkbox" id="measure-area"> Khép kín, tính diện tích</label>
+    <div class="mb-hint" id="measure-hint"></div>
     <div class="mb-btns">
       <button class="btn" id="measure-undo" title="Bỏ điểm cuối (Backspace)">↶ Bỏ điểm cuối</button>
-      <button class="btn" id="measure-done">✓ Xong</button>
-      <button class="btn" id="measure-clear">🗑 Xoá hết</button>
+      <button class="btn" id="measure-done" title="Kết thúc lần đo này (Enter hoặc bấm đúp)">✓ Xong</button>
+    </div>
+    <div class="mb-list-head">Đã đo <span class="sub">(bấm để chọn)</span></div>
+    <div id="measure-list"></div>
+    <div class="mb-btns">
+      <button class="btn danger" id="measure-del" disabled title="Xoá đối tượng đang chọn (phím Delete)">🗑 Xoá đối tượng đã chọn</button>
+      <button class="btn" id="measure-clear">Xoá hết</button>
     </div>
   </div>
   <aside id="sv-panel" aria-label="Google Street View">
@@ -532,10 +553,10 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261220f"></script>
-<script src="js/api.js?v=20261220f"></script>
-<script src="js/vn2000.js?v=20261220f"></script>
-<script src="js/dxf-convert.js?v=20261220f"></script>
-<script src="js/app.js?v=20261220f"></script>
+<script src="js/cau-hinh.js?v=20261220g"></script>
+<script src="js/api.js?v=20261220g"></script>
+<script src="js/vn2000.js?v=20261220g"></script>
+<script src="js/dxf-convert.js?v=20261220g"></script>
+<script src="js/app.js?v=20261220g"></script>
 </body>
 </html>
