@@ -634,7 +634,10 @@
   const DEPOT_LABEL_ZOOM = 11;
   let depotLayer = null;
   const depotIndex = [];   // [{name, latlng, line}] để tìm kiếm
-  const DEPOT_PLAN_MIN_ZOOM = 13;
+  const DEPOT_PLAN_MIN_ZOOM = 11;   // từ mức này hiện nét chi tiết; nhỏ hơn chỉ hiện khung bao của từng mặt bằng depot
+  let depotPlanOutline = null;      // khung bao + tên từng mặt bằng depot (hiện khi phóng xa)
+  /** Tên nhóm mặt bằng depot: tên depot theo hồ sơ nếu gắn được, nếu không lấy theo tên khối/xref, vd "Detot Xuan Dinh". */
+  const depotPlanName = (p) => p.depot || String(p.block || p.layer || 'Depot').split('$0$')[0].split('|')[0].replace(/^detot\b/i, 'Depot').trim() || 'Depot';
   let depotPlanLayer = null;     // hình vẽ mặt bằng depot lấy từ DXF (kind = 'depot_plan')
 
   /** Gắn tên depot cho từng nét hình vẽ depot: depot theo hồ sơ gần nhất trong 1,5 km (nếu có). */
@@ -661,18 +664,38 @@
     if (depotLayer && map.hasLayer(depotLayer)) map.removeLayer(depotLayer);
     if (depotPlanLayer && map.hasLayer(depotPlanLayer)) map.removeLayer(depotPlanLayer);
     depotLayer = L.featureGroup(); depotIndex.length = 0;
-    depotPlanLayer = L.featureGroup();
+    if (depotPlanOutline && map.hasLayer(depotPlanOutline)) map.removeLayer(depotPlanOutline);
+    depotPlanLayer = L.featureGroup(); depotPlanOutline = L.featureGroup();
+    const planGroups = new Map();   // tên → {bounds, count, line}
     (data.features || []).forEach(f => {
       const p = f.properties || {};
       if (p.kind !== 'depot_plan' || !f.geometry) return;
+      const gname = depotPlanName(p);
+      let g = planGroups.get(gname);
+      if (!g) planGroups.set(gname, g = { s: 90, n: -90, w: 180, e: -180, count: 0, line: p.line });
+      const flat = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates;
+      flat.forEach(q => { g.s = Math.min(g.s, q[1]); g.n = Math.max(g.n, q[1]); g.w = Math.min(g.w, q[0]); g.e = Math.max(g.e, q[0]); });
+      g.count++;
       const ln = lines.find(l => l.id === p.line) || { name: p.line, color: '#ea580c' };
       const c = f.geometry.coordinates;
       const shape = f.geometry.type === 'Polygon'
         ? L.polygon(c[0].map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: '#9a3412', weight: 1.2, fillColor: '#f97316', fillOpacity: 0.12 })
         : L.polyline(c.map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: '#9a3412', weight: 1.2 });
-      shape.bindPopup(`<b>Mặt bằng ${esc(p.depot || 'depot')}</b><br>${esc(ln.name)}<br><span class="sub">Layer: ${esc(p.layer || '')}${p.block ? ' · Khối: ' + esc(p.block) : ''}</span>`);
+      shape.bindPopup(`<b>Mặt bằng ${esc(depotPlanName(p))}</b><br>${esc(ln.name)}<br><span class="sub">Layer: ${esc(p.layer || '')}${p.block ? ' · Khối: ' + esc(p.block) : ''}</span>`);
       shape.addTo(depotPlanLayer);
     });
+    // Khung bao từng mặt bằng depot: thấy được vị trí khi phóng xa; bấm để phóng tới
+    planGroups.forEach((g, name) => {
+      const pad = 0.0004, box = [[g.s - pad, g.w - pad], [g.s - pad, g.e + pad], [g.n + pad, g.e + pad], [g.n + pad, g.w - pad]];
+      const r = L.polygon(box, { color: '#9a3412', weight: 2, dashArray: '4 4', fillColor: '#f97316', fillOpacity: 0.08 });
+      r.bindTooltip('🏭 Mặt bằng ' + esc(name), { permanent: true, direction: 'top', className: 'st-label depot-label' });
+      r.bindPopup(`<b>Mặt bằng ${esc(name)}</b><br>${g.count.toLocaleString('vi-VN')} nét từ bản vẽ DXF<br><span class="sub">Phóng tới mức ${DEPOT_PLAN_MIN_ZOOM} trở lên để thấy nét chi tiết.</span>`);
+      r.on('click', () => map.fitBounds([[g.s, g.w], [g.n, g.e]], { padding: [30, 30] }));
+      r.addTo(depotPlanOutline);
+      depotIndex.push({ name: 'Mặt bằng ' + name, latlng: [(g.s + g.n) / 2, (g.w + g.e) / 2], line: g.line, bounds: [[g.s, g.w], [g.n, g.e]] });
+    });
+    const nPlans = depotPlanLayer.getLayers().length;
+    $('depotplan-count').textContent = nPlans ? `${nPlans.toLocaleString('vi-VN')} nét, ${planGroups.size} khu` : 'bản đồ chưa có';
     const lineName = (id) => (lines.find(l => l.id === id) || { name: id }).name;
     (data.features || []).forEach(f => {
       const p = f.properties || {};
@@ -709,9 +732,13 @@
   function applyDepots() {
     if (!depotLayer) return;
     // Hình vẽ mặt bằng depot: chỉ hiện khi phóng đủ gần cho bản đồ nhẹ
-    const showPlans = $('opt-depotplans').checked && map.getZoom() >= DEPOT_PLAN_MIN_ZOOM && depotPlanLayer.getLayers().length;
+    const want = $('opt-depotplans').checked && depotPlanLayer.getLayers().length > 0;
+    const near = map.getZoom() >= DEPOT_PLAN_MIN_ZOOM;
+    const showPlans = want && near, showOutline = want && !near;
     if (showPlans && !map.hasLayer(depotPlanLayer)) depotPlanLayer.addTo(map);
     if (!showPlans && map.hasLayer(depotPlanLayer)) map.removeLayer(depotPlanLayer);
+    if (showOutline && !map.hasLayer(depotPlanOutline)) depotPlanOutline.addTo(map);
+    if (!showOutline && map.hasLayer(depotPlanOutline)) map.removeLayer(depotPlanOutline);
     const on = $('opt-depots').checked;
     if (on && !map.hasLayer(depotLayer)) depotLayer.addTo(map);
     if (!on && map.hasLayer(depotLayer)) map.removeLayer(depotLayer);
@@ -829,7 +856,7 @@
     saveState('show-depotplans', $('opt-depotplans').checked); applyDepots();
     if ($('opt-depotplans').checked && depotPlanLayer && !depotPlanLayer.getLayers().length)
       toast('Bản đồ hiện tại chưa có hình vẽ mặt bằng depot. Cập nhật bản đồ từ file DXF có layer Depots để thêm.', 7000);
-    else if ($('opt-depotplans').checked && map.getZoom() < DEPOT_PLAN_MIN_ZOOM) toast('Phóng to (mức ' + DEPOT_PLAN_MIN_ZOOM + ' trở lên) để thấy mặt bằng depot.', 4000);
+    else if ($('opt-depotplans').checked && map.getZoom() < DEPOT_PLAN_MIN_ZOOM) toast('Đang phóng xa: chỉ hiện khung bao từng mặt bằng depot. Phóng tới mức ' + DEPOT_PLAN_MIN_ZOOM + ' trở lên để thấy nét chi tiết.', 5000);
   };
   $('opt-depots').onchange = () => { saveState('show-depots', $('opt-depots').checked); applyDepots(); };
   $('opt-stward').onchange = refreshStationLabels;
@@ -1457,7 +1484,7 @@
       $('main-result').hidden = false;
       $('main-result').innerHTML = `<table class="sum"><tr><th>Tuyến</th><th style="text-align:right">Chiều dài</th><th style="text-align:right">Số ga</th><th style="text-align:right">Nét hình ga</th></tr>` +
         md.summary.map(s => `<tr><td>${esc(s.name)}</td><td class="n">${s.km.toFixed(1)} km</td><td class="n">${s.stations}</td><td class="n">${s.plans || 0}</td></tr>`).join('') + '</table>' +
-        `<div class="sub" style="margin-top:4px">Nét hình vẽ depot: <b>${(md.depotPlans || 0).toLocaleString('vi-VN')}</b></div>` +
+        `<div class="sub" style="margin-top:4px">Nét hình vẽ depot: <b>${(md.depotPlans || 0).toLocaleString('vi-VN')}</b>${md.depotPlans ? ' (bật "Mặt bằng depot" ở mục Hiển thị; gõ "depot" vào ô tìm để phóng tới)' : ''}</div>` +
         (md.warnings.length ? `<div class="warn"><b>Lưu ý:</b><br>${md.warnings.map(esc).join('<br>')}</div>` : '');
       // Giữ ranh giới xã, phường và depot theo hồ sơ tuyến của bản đồ đang dùng (không có trong DXF)
       const keep = ((savedMain && savedMain.data) || mainData || EMPTY_MAIN).features
@@ -1824,7 +1851,9 @@
     const depotItems = pq.length >= 2 ? depotIndex.filter(d => plainText(d.name).includes(pq) || (pq.length >= 3 && 'DEPOT'.includes(pq)))
       .map(d => ({ label: '🏭 ' + d.name, sub: (lines.find(l => l.id === d.line) || {}).name || '', run: () => {
         if (!$('opt-depots').checked) { $('opt-depots').checked = true; saveState('show-depots', true); applyDepots(); }
-        map.setView(d.latlng, 15);
+        if (d.bounds) { if (!$('opt-depotplans').checked) { $('opt-depotplans').checked = true; saveState('show-depotplans', true); }
+          map.fitBounds(d.bounds, { padding: [30, 30] }); applyDepots(); }
+        else map.setView(d.latlng, 15);
       } })) : [];
     const local = [{ title: 'Ga', items: stationItems }, { title: 'Xã, phường có ga', items: wardItems }, { title: 'Depot', items: depotItems }];
     // Gõ dạng mã ga (S…): không cần tìm địa điểm
@@ -2002,7 +2031,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221c', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221d', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn

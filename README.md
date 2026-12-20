@@ -23,7 +23,7 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật 5 t
 - **Depot** (bật/tắt ở mục Hiển thị): 12 depot và các đường vào depot theo 5 file HTML so sánh hướng tuyến, tô màu theo
   phương án (cam: cả hai PA, tím: chỉ QH 1/2000 đã duyệt, xanh ngọc: PA điều chỉnh/đề xuất); bấm để xem diện tích, xã/phường.
   Tìm được depot theo tên trong ô tìm.
-- **Mặt bằng depot** (bật/tắt ở mục Hiển thị, hiện khi phóng từ mức 13): hình vẽ trên layer **Depots** của bản vẽ DXF
+- **Mặt bằng depot** (bật/tắt ở mục Hiển thị; phóng xa chỉ hiện khung bao và tên từng khu, từ mức 11 hiện nét chi tiết): hình vẽ trên layer **Depots** của bản vẽ DXF
   (chọn layer ở bước 4 khi cập nhật bản đồ từ DXF), mỗi nét được gắn tên depot theo hồ sơ ở gần.
 - **📍 Tìm theo toạ độ**: một điểm hoặc dán danh sách nhiều điểm (từ Excel), hệ WGS84 hoặc VN-2000 với lựa chọn
   kinh tuyến trục (105°00' Hà Nội, 105°30' Bắc Ninh, …, múi 3° hoặc 6°).
