@@ -151,6 +151,7 @@
   .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 8px 0 4px; display: none; }
   .progress.show { display: block; }
   .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .near-badge { font-size: 10.5px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 8px; padding: 0 5px; margin-left: 4px; white-space: nowrap; }
   .pick-all { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; flex-wrap: wrap; }
   .pick-all label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .layer-pick { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 6px; }
@@ -424,6 +425,11 @@
           <label>3. Layer hình vẽ mặt bằng ga</label>
           <input type="search" id="main-plan-filter" placeholder="Lọc tên layer…">
           <div class="layer-pick" id="main-plan-layers"></div>
+          <div class="mb-btns">
+            <button type="button" class="btn" id="main-plan-suggest" title="Tìm các layer có nét vẽ trong phạm vi 300 m quanh các ga">🔍 Tìm layer có nét vẽ quanh ga</button>
+            <button type="button" class="btn" id="main-plan-pick-suggest" hidden>✓ Chọn các layer gợi ý</button>
+          </div>
+          <div class="hint" id="main-plan-suggest-info"></div>
           <div class="hint">Nét trên các layer này (kể cả nét nằm trong khối/block) được gắn vào ga gần nhất trong 400 m. Mặc định: block ga, GA T10, !!! Nha Ga (khung ga). Chọn thêm layer mặt bằng chi tiết sẽ làm bản đồ nặng hơn.</div>
         </div>
         <div class="field">
@@ -449,6 +455,26 @@
 </dialog>
 
 <!-- Thêm lớp phụ -->
+<dialog id="dlg-near">
+  <div class="dlg">
+    <h3 id="near-title">Layer có nét vẽ quanh ga</h3>
+    <div class="body">
+      <div class="field">
+        <label for="near-r">Phạm vi quanh ga</label>
+        <select id="near-r"><option value="150">150 m</option><option value="300" selected>300 m</option><option value="500">500 m</option></select>
+      </div>
+      <div class="hint">Đánh dấu các layer cần hiện thành hình vẽ mặt bằng ga rồi bấm <b>Cập nhật xem trước</b>. Layer đang dùng đã được đánh dấu sẵn.
+        Số bên phải là số nét của layer trong phạm vi đã chọn.</div>
+      <div class="layer-pick" id="near-list" style="max-height:320px"></div>
+      <div class="err" id="near-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" data-close>Đóng</button>
+      <button type="button" class="btn primary" id="near-apply">Cập nhật xem trước</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlg-coord">
   <div class="dlg">
     <h3>Tìm theo toạ độ</h3>
@@ -556,10 +582,10 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261221a"></script>
-<script src="js/api.js?v=20261221a"></script>
-<script src="js/vn2000.js?v=20261221a"></script>
-<script src="js/dxf-convert.js?v=20261221a"></script>
-<script src="js/app.js?v=20261221a"></script>
+<script src="js/cau-hinh.js?v=20261221b"></script>
+<script src="js/api.js?v=20261221b"></script>
+<script src="js/vn2000.js?v=20261221b"></script>
+<script src="js/dxf-convert.js?v=20261221b"></script>
+<script src="js/app.js?v=20261221b"></script>
 </body>
 </html>

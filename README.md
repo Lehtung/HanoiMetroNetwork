@@ -50,6 +50,10 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật 5 t
 - Đang xem trước bản đồ chuyển từ DXF: nút **⚙ Chọn lại layer** trên thanh vàng mở lại hộp chọn layer (giữ file và lựa chọn cũ)
   để thêm, bỏ layer rồi **Cập nhật xem trước** — không phải đọc lại file; nếu giữ nguyên layer tim tuyến thì hướng tuyến
   được dùng lại, chỉ tách lại hình ga/depot nên gần như tức thì.
+- **🔍 Tìm layer có nét vẽ quanh ga** (bước 3 khi đọc DXF): dò các layer có nét vẽ trong 300 m quanh các ga, đưa lên đầu
+  danh sách kèm số ga, số nét; nút **✓ Chọn các layer gợi ý** chọn nhanh các layer giống hình vẽ ga (bỏ qua layer nền).
+- Khi xem trước, bảng thông tin của ga có **🔍 Layer có nét vẽ quanh ga này**: liệt kê layer quanh riêng ga đó (150/300/500 m),
+  đánh dấu thêm rồi **Cập nhật xem trước** — tiện khi hình vẽ một ga hiện chưa đủ.
 
 **Tài khoản dùng chung với phần mềm Metro Simulation**: đăng nhập, đổi mật khẩu, quản trị tài khoản gọi thẳng
 máy chủ Metro Simulation; vai trò Chỉ xem / Biên tập / Quản trị giữ nguyên. Máy chủ kho bản đồ (Apps Script riêng)

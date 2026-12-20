@@ -1,6 +1,6 @@
 /*
  * Web Worker: đọc và chuyển đổi DXF ở luồng riêng để trang không bị treo.
- * Lệnh nhận: {cmd:'parse', buffer, name} | {cmd:'main', opts} | {cmd:'overlay', opts}
+ * Lệnh nhận: {cmd:'parse', buffer, name} | {cmd:'main', opts} | {cmd:'overlay', opts} | {cmd:'near', opts}
  */
 importScripts('vn2000.js', 'dxf-convert.js');
 
@@ -17,6 +17,9 @@ self.onmessage = (ev) => {
     } else if (m.cmd === 'main') {
       const out = DxfConvert.convertMain(parsed, Object.assign({}, m.opts, { progress }));
       self.postMessage({ type: 'result', data: out });
+    } else if (m.cmd === 'near') {
+      // Các layer có nét vẽ quanh các ga (gợi ý layer hình vẽ mặt bằng ga)
+      self.postMessage({ type: 'result', rows: DxfConvert.layersNear(parsed, m.opts.points, m.opts.radius, m.opts.maxExtent) });
     } else if (m.cmd === 'overlay') {
       self.postMessage({ type: 'result', data: DxfConvert.convertOverlay(parsed, m.opts) });
     }

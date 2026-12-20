@@ -599,6 +599,35 @@
    * @param parsed  kết quả parseDxf
    * @param opts    {alignLayers, lon0, lines, sourceName, progress(msg, frac)}
    */
+  /**
+   * Thống kê các layer có nét vẽ quanh các điểm cho trước (thường là các ga), để gợi ý layer hình vẽ mặt bằng ga.
+   * Nét được tính khi tâm khung bao nằm trong bán kính radius (m) quanh một điểm và kích thước không quá maxExtent.
+   * @param points  [{x, y, code}] toạ độ VN-2000
+   * @returns [{layer, count, near: số điểm có nét của layer, codes: [tối đa 8 mã]}] sắp theo near giảm dần
+   */
+  function layersNear(parsed, points, radius, maxExtent) {
+    const r = radius || 300, ext = maxExtent || 1500;
+    if (!points || !points.length) return [];
+    const grid = new Grid(points.map(p => p.x), points.map(p => p.y), Math.max(r, 50));
+    const stat = new Map();
+    forEachGeometry(parsed, (g) => {
+      if (g.kind === 'point') return;
+      let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+      for (const p of g.pts) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); }
+      if (maxx - minx > ext || maxy - miny > ext) return;
+      const cx = (minx + maxx) / 2, cy = (miny + maxy) / 2;
+      let best = -1, bd = r;
+      for (const i of grid.within(cx, cy, r)) { const d = Math.hypot(points[i].x - cx, points[i].y - cy); if (d < bd) { bd = d; best = i; } }
+      if (best < 0) return;
+      let s = stat.get(g.layer);
+      if (!s) stat.set(g.layer, s = { layer: g.layer, count: 0, set: new Set() });
+      s.count++; s.set.add(best);
+    }, { step: 2 });
+    return [...stat.values()].map(s => ({ layer: s.layer, count: s.count, near: s.set.size,
+      codes: [...s.set].slice(0, 8).map(i => points[i].code || '') }))
+      .sort((a, b) => b.near - a.near || b.count - a.count);
+  }
+
   let routeCache = null;   // kết quả dò hướng tuyến gần nhất (xem convertMain)
   function convertMain(parsed, opts) {
     opts = opts || {};
@@ -956,7 +985,7 @@
 
   const api = {
     decodeDxfBuffer, parseDxf, summarizeLayers, convertMain, convertOverlay, normalizeGeojson, kmlToGeojson,
-    orderStations, cmpCode, forEachGeometry, removeJogs, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
+    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DxfConvert = api;

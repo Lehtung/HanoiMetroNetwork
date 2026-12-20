@@ -593,8 +593,10 @@
         m.bindTooltip(stationLabel(p.code, p.ward), { permanent: true, direction: 'right', offset: [6, 0], className: 'st-label' });
         const xy = (p.x_vn2000 != null) ? `VN-2000 (trục AutoCAD): X = ${Number(p.x_vn2000).toFixed(2)}, Y = ${Number(p.y_vn2000).toFixed(2)}<br>` : '';
         const ward = wardPopupHtml(p);
+        const nearLink = (preview && preview.type === 'chinh' && preview.dxf && preview.data === data)
+          ? `<div style="margin-top:4px"><a href="#" data-near-station="${esc(p.code)}">🔍 Layer có nét vẽ quanh ga này (thêm vào hình ga)</a></div>` : '';
         m.bindPopup(`<b>Ga ${esc(p.code)}</b><br>${esc(ln.name)}<br>${ward}${xy}WGS84: ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}<br>` +
-          googleLinksHtml(ll[0], ll[1]));
+          googleLinksHtml(ll[0], ll[1]) + nearLink);
         m.addTo(g.stations);
         g.stationList.push(p.code);
         stationIndex[p.code] = { latlng: ll, line: p.line, marker: m, ward: p.ward || '' };
@@ -1156,6 +1158,7 @@
             parsedInline = DxfConvert.parseDxf(DxfConvert.decodeDxfBuffer(msg.buffer));
             resolve({ layers: DxfConvert.summarizeLayers(parsedInline) });
           } else if (msg.cmd === 'main') resolve({ data: DxfConvert.convertMain(parsedInline, msg.opts) });
+          else if (msg.cmd === 'near') resolve({ rows: DxfConvert.layersNear(parsedInline, msg.opts.points, msg.opts.radius, msg.opts.maxExtent) });
           else resolve({ data: DxfConvert.convertOverlay(parsedInline, msg.opts) });
         } catch (err) { reject(err); }
       }, 50));
@@ -1167,6 +1170,7 @@
       get parseId() { return parseId; },
       parse: (buffer, progress) => { parseId++; return send({ cmd: 'parse', buffer }, [buffer], progress); },
       main: (opts, progress) => send({ cmd: 'main', opts }, null, progress),
+      near: (opts) => send({ cmd: 'near', opts }, null, null),
       overlay: (opts, progress) => send({ cmd: 'overlay', opts }, null, progress)
     };
   })();
@@ -1179,11 +1183,13 @@
   function hideProgress(barId) { $(barId).classList.remove('show'); }
 
   /** Danh sách layer có ô tích + ô lọc. */
-  function renderLayerPicker(boxId, filterId, layers, checkedSet) {
+  function renderLayerPicker(boxId, filterId, layers, checkedSet, badges) {
     const box = $(boxId);
+    // badges (không bắt buộc): {tên layer: chuỗi ghi chú}, vd "quanh 85 ga"
+    const badge = (n) => badges && badges[n] ? ` <span class="near-badge">${esc(badges[n])}</span>` : '';
     const typeText = (t) => Object.entries(t).map(([k, v]) => `${v} ${k}`).join(', ');
     box.innerHTML = layers.map(l => `<label data-name="${esc(l.name.toLowerCase())}"><input type="checkbox" value="${esc(l.name)}" data-cnt="${l.total}" ${checkedSet.has(l.name) ? 'checked' : ''}>
-      <span>${esc(l.name || '(không tên)')}${l.inBlocks ? ' <span class="sub">(trong khối)</span>' : ''}</span><span class="cnt" title="${esc(typeText(l.types))}">${l.total.toLocaleString('vi-VN')}</span></label>`).join('');
+      <span>${esc(l.name || '(không tên)')}${l.inBlocks ? ' <span class="sub">(trong khối)</span>' : ''}${badge(l.name)}</span><span class="cnt" title="${esc(typeText(l.types))}">${l.total.toLocaleString('vi-VN')}</span></label>`).join('');
 
     // Ô "Chọn tất cả": tạo một lần, đặt ngay trên danh sách layer.
     // Khi đang lọc tên layer, ô này chỉ chọn / bỏ chọn các layer đang hiện theo bộ lọc.
@@ -1217,6 +1223,83 @@
     refresh();
   }
   const pickedLayers = (boxId) => [...$(boxId).querySelectorAll('input:checked')].map(i => i.value);
+
+  // ---------- Gợi ý layer hình vẽ mặt bằng ga ----------
+  // Tìm trong file DXF đang mở các layer có nét vẽ gần ga (300 m). Ga lấy từ bản xem trước (nếu có) hoặc bản đồ
+  // đang dùng. Layer nền (tim tuyến, tên ga, quy hoạch, đường, điện nước…) không đưa vào nhóm "gợi ý chọn".
+  let mainPlanLayers = [], planSuggest = null;
+  const NOT_PLAN_LAYER = /^(defpoints|0|v-node)$|c-road|tenga|qhdd|qhdh|htkt|_gt_|duct|mep|hatch|noithat|furniture|ghichu|legen|hidden|text|dim|kihieu|symbols|audit|tim_|tim nut|mui ten|cao do|ncaodo|dan_cu/i;
+  /** Toạ độ VN-2000 của các ga đang hiện (bản xem trước hoặc bản đồ chính). */
+  function stationPoints(filterCode) {
+    return (mainData || EMPTY_MAIN).features.filter(f => f.properties && f.properties.kind === 'station' && f.properties.x_vn2000 != null &&
+      (!filterCode || f.properties.code === filterCode))
+      .map(f => ({ x: f.properties.x_vn2000, y: f.properties.y_vn2000, code: f.properties.code }));
+  }
+  $('main-plan-suggest').onclick = async () => {
+    const pts = stationPoints();
+    if (!pts.length) { $('main-plan-suggest-info').textContent = 'Chưa có ga để dò: bấm "Chuyển đổi và xem trước" một lần, sau đó dùng nút "⚙ Chọn lại layer" rồi bấm lại nút này.'; return; }
+    const btn = $('main-plan-suggest'); btn.disabled = true; $('main-plan-suggest-info').textContent = 'Đang dò các layer quanh ' + pts.length + ' ga…';
+    try {
+      const { rows } = await converter.near({ points: pts, radius: 300, maxExtent: 1500 });
+      const keep = new Set(pickedLayers('main-plan-layers'));
+      const badges = {}; rows.forEach(r => { badges[r.layer] = `quanh ${r.near} ga · ${r.count.toLocaleString('vi-VN')} nét`; });
+      const rank = new Map(rows.map((r, i) => [r.layer, i]));
+      const sorted = mainPlanLayers.slice().sort((a, b) => (rank.has(a.name) ? rank.get(a.name) : 1e6) - (rank.has(b.name) ? rank.get(b.name) : 1e6));
+      renderLayerPicker('main-plan-layers', 'main-plan-filter', sorted, keep, badges);
+      planSuggest = rows.filter(r => !NOT_PLAN_LAYER.test(r.layer) && r.layer.trim() !== '').map(r => r.layer);
+      $('main-plan-suggest-info').textContent = `${rows.length} layer có nét vẽ trong 300 m quanh ga (đã đưa lên đầu danh sách, ghi số ga và số nét). ` +
+        `Gợi ý chọn ${planSuggest.length} layer giống hình vẽ ga: ${planSuggest.slice(0, 12).join(', ')}${planSuggest.length > 12 ? '…' : ''}.`;
+      $('main-plan-pick-suggest').hidden = !planSuggest.length;
+    } catch (e) { $('main-plan-suggest-info').textContent = 'Không dò được: ' + e.message; }
+    finally { btn.disabled = false; }
+  };
+  $('main-plan-pick-suggest').onclick = () => {
+    if (!planSuggest) return;
+    const want = new Set(planSuggest);
+    $('main-plan-layers').querySelectorAll('input[type=checkbox]').forEach(i => { if (want.has(i.value)) i.checked = true; });
+    $('main-plan-layers').dispatchEvent(new Event('change'));
+  };
+
+  // ---------- Layer quanh một ga (từ bảng thông tin ga khi đang xem trước bản DXF) ----------
+  let nearStation = null;
+  async function openNearStation(code) {
+    if (!preview || preview.type !== 'chinh' || !preview.dxf || converter.parseId !== preview.dxf.parseId) {
+      toast('Chỉ dùng được khi đang xem trước bản đồ vừa chuyển từ file DXF.', 5000); return;
+    }
+    nearStation = code;
+    $('near-title').textContent = 'Layer có nét vẽ quanh ga ' + code;
+    $('dlg-near').showModal();
+    await loadNearList();
+  }
+  async function loadNearList() {
+    const pts = stationPoints(nearStation);
+    $('near-err').textContent = ''; $('near-list').innerHTML = '<div class="sub">Đang dò…</div>';
+    try {
+      const { rows } = await converter.near({ points: pts, radius: Number($('near-r').value), maxExtent: 2000 });
+      const using = new Set(pickedLayers('main-plan-layers'));
+      if (!rows.length) { $('near-list').innerHTML = '<div class="sub">Không có nét vẽ nào trong phạm vi này.</div>'; return; }
+      $('near-list').innerHTML = rows.map(r => `<label><input type="checkbox" value="${esc(r.layer)}" ${using.has(r.layer) ? 'checked' : ''}>
+        <span>${esc(r.layer || '(không tên)')}${using.has(r.layer) ? ' <span class="near-badge">đang dùng</span>' : NOT_PLAN_LAYER.test(r.layer) ? '' : ' <span class="near-badge">gợi ý</span>'}</span>
+        <span class="cnt">${r.count.toLocaleString('vi-VN')}</span></label>`).join('');
+    } catch (e) { $('near-list').innerHTML = ''; $('near-err').textContent = 'Không dò được: ' + e.message; }
+  }
+  $('near-r').onchange = loadNearList;
+  $('near-apply').onclick = () => {
+    // Đồng bộ lựa chọn vào danh sách layer hình ga (bước 3) rồi chuyển đổi lại (dùng lại hướng tuyến nên nhanh)
+    const box = $('main-plan-layers');
+    $('near-list').querySelectorAll('input[type=checkbox]').forEach(i => {
+      const t = [...box.querySelectorAll('input[type=checkbox]')].find(x => x.value === i.value);
+      if (t) t.checked = i.checked;
+    });
+    box.dispatchEvent(new Event('change'));
+    $('dlg-near').close();
+    toast('Đang cập nhật xem trước…', 3000);
+    $('main-convert').click();
+  };
+  document.addEventListener('click', (ev) => {
+    const a = ev.target.closest && ev.target.closest('[data-near-station]');
+    if (a) { ev.preventDefault(); map.closePopup(); openNearStation(a.getAttribute('data-near-station')); }
+  });
 
   // ---- Trạng thái xem trước ----
   let preview = null;   // {type:'chinh'|'phu', data, name, color, note, layer?}
@@ -1338,6 +1421,8 @@
       renderLayerPicker('main-layers', 'main-layer-filter', lineLayers, defaults);
       // Layer hình ga: mọi layer có nét vẽ, kể cả layer bên trong khối (block)
       const planLayers = r.layers.filter(l => l.total > (l.types.TEXT || 0) + (l.types.MTEXT || 0));
+      mainPlanLayers = planLayers;
+      $('main-plan-suggest-info').textContent = ''; $('main-plan-pick-suggest').hidden = true; planSuggest = null;
       renderLayerPicker('main-plan-layers', 'main-plan-filter', planLayers, new Set(DxfConvert.DEFAULT_STATION_LAYERS));
       // Layer depot: mặc định "Depots"; layer có chữ "depot" xếp lên đầu danh sách cho dễ chọn
       const depotFirst = planLayers.slice().sort((a, b) => (/depot/i.test(b.name) ? 1 : 0) - (/depot/i.test(a.name) ? 1 : 0));
@@ -1870,7 +1955,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221a', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221b', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
