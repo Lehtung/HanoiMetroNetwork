@@ -1178,13 +1178,39 @@
   function renderLayerPicker(boxId, filterId, layers, checkedSet) {
     const box = $(boxId);
     const typeText = (t) => Object.entries(t).map(([k, v]) => `${v} ${k}`).join(', ');
-    box.innerHTML = layers.map(l => `<label data-name="${esc(l.name.toLowerCase())}"><input type="checkbox" value="${esc(l.name)}" ${checkedSet.has(l.name) ? 'checked' : ''}>
+    box.innerHTML = layers.map(l => `<label data-name="${esc(l.name.toLowerCase())}"><input type="checkbox" value="${esc(l.name)}" data-cnt="${l.total}" ${checkedSet.has(l.name) ? 'checked' : ''}>
       <span>${esc(l.name || '(không tên)')}${l.inBlocks ? ' <span class="sub">(trong khối)</span>' : ''}</span><span class="cnt" title="${esc(typeText(l.types))}">${l.total.toLocaleString('vi-VN')}</span></label>`).join('');
+
+    // Ô "Chọn tất cả": tạo một lần, đặt ngay trên danh sách layer.
+    // Khi đang lọc tên layer, ô này chỉ chọn / bỏ chọn các layer đang hiện theo bộ lọc.
+    let all = $(boxId + '-all');
+    if (!all) {
+      const bar = document.createElement('div');
+      bar.className = 'pick-all';
+      bar.innerHTML = `<label><input type="checkbox" id="${boxId}-all"> <b>Chọn tất cả</b></label><span class="sub" id="${boxId}-count"></span>`;
+      box.parentNode.insertBefore(bar, box);
+      all = $(boxId + '-all');
+    }
+    const visibleInputs = () => [...box.querySelectorAll('label')].filter(lb => lb.style.display !== 'none').map(lb => lb.querySelector('input'));
+    /** Cập nhật ô "Chọn tất cả" (đủ / một phần / không) và dòng đếm số layer, số nét đã chọn. */
+    const refresh = () => {
+      const vis = visibleInputs(), on = vis.filter(i => i.checked).length;
+      all.checked = vis.length > 0 && on === vis.length;
+      all.indeterminate = on > 0 && on < vis.length;
+      const picked = [...box.querySelectorAll('input:checked')];
+      const n = picked.reduce((s, i) => s + (Number(i.dataset.cnt) || 0), 0);
+      $(boxId + '-count').textContent = `Đã chọn ${picked.length}/${layers.length} layer · ${n.toLocaleString('vi-VN')} nét`;
+    };
+    all.onchange = () => { visibleInputs().forEach(i => { i.checked = all.checked; }); refresh(); };
+    box.onchange = refresh;
     $(filterId).value = '';
     $(filterId).oninput = () => {
       const q = $(filterId).value.trim().toLowerCase();
       box.querySelectorAll('label').forEach(lb => { lb.style.display = !q || lb.dataset.name.includes(q) ? '' : 'none'; });
+      all.parentNode.querySelector('b').textContent = q ? 'Chọn tất cả layer đang lọc' : 'Chọn tất cả';
+      refresh();
     };
+    refresh();
   }
   const pickedLayers = (boxId) => [...$(boxId).querySelectorAll('input:checked')].map(i => i.value);
 
@@ -1820,7 +1846,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261220g', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261220h', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
