@@ -1,0 +1,15 @@
+/* @file js/cau-hinh.js — TỆP DUY NHẤT CẦN SỬA KHI TRIỂN KHAI
+   API_URL        : địa chỉ Ứng dụng web của máy chủ KHO BẢN ĐỒ (Google Apps Script của trang này,
+                    mã nằm ở apps-script/Code.gs). Dạng https://script.google.com/macros/s/XXXX/exec
+   API_TAI_KHOAN  : địa chỉ máy chủ của phần mềm METRO SIMULATION — tài khoản, mật khẩu, quản trị tài khoản
+                    dùng chung với Metro Simulation. Lấy đúng giá trị API_URL trong js/khung/cau-hinh.js
+                    của kho Metro_Simulation; Metro Simulation đổi địa chỉ thì sửa theo.
+   Để trống API_URL thì trang chỉ hiện dữ liệu gốc kèm theo, không có đăng nhập và tải lên.
+   GOOGLE_MAPS_KEY: khoá Google Maps Platform (xem HUONG_DAN_GOOGLE.md). Có khoá: nền ảnh vệ tinh Google và
+                    Street View xem ngay trong trang. Để trống: Street View và Google Earth mở ở thẻ mới. */
+window.CAU_HINH_WEB = {
+  API_URL: 'https://script.google.com/macros/s/AKfycbxrScG9PVyYGXb1-psegvYLoN-PThCqUGJTDVhiFWFhaJEsNuVqygReOCGWUc_xMDNk/exec',
+  API_TAI_KHOAN: 'https://script.google.com/macros/s/AKfycbxYPn814r58wJ7-IlS0HBRNqX2u6V5KLAieK8jotSPCTHadPLnXLjJSjWuKmBEvSV2h/exec',
+  GOOGLE_MAPS_KEY: '',
+  THOI_GIAN_CHO_MS: 90000   // chờ máy chủ tối đa 90 giây
+};

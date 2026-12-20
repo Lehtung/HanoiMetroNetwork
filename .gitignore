@@ -1,0 +1,7 @@
+# Dữ liệu tuyến không để trên GitHub: lưu trên máy chủ (Google Drive), chỉ tải sau khi đăng nhập
+data/metro.js
+data/metro.geojson
+data/wards_tuyen.js
+*.dxf
+*.dwg
+__pycache__/
