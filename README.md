@@ -47,6 +47,9 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật 5 t
   → xem trước trên bản đồ → lưu lên máy chủ. Mọi phiên bản đều được giữ lại.
 - **Thêm lớp bản đồ phụ** từ DXF (chọn layer), GeoJSON hoặc KML: ranh GPMB, quy hoạch, depot…
 - Quản trị viên: chọn phiên bản bản đồ chính, tạo / khoá / đặt lại mật khẩu tài khoản, xem nhật ký.
+- Đang xem trước bản đồ chuyển từ DXF: nút **⚙ Chọn lại layer** trên thanh vàng mở lại hộp chọn layer (giữ file và lựa chọn cũ)
+  để thêm, bỏ layer rồi **Cập nhật xem trước** — không phải đọc lại file; nếu giữ nguyên layer tim tuyến thì hướng tuyến
+  được dùng lại, chỉ tách lại hình ga/depot nên gần như tức thì.
 
 **Tài khoản dùng chung với phần mềm Metro Simulation**: đăng nhập, đổi mật khẩu, quản trị tài khoản gọi thẳng
 máy chủ Metro Simulation; vai trò Chỉ xem / Biên tập / Quản trị giữ nguyên. Máy chủ kho bản đồ (Apps Script riêng)

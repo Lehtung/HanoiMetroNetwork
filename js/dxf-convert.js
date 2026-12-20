@@ -599,6 +599,7 @@
    * @param parsed  kết quả parseDxf
    * @param opts    {alignLayers, lon0, lines, sourceName, progress(msg, frac)}
    */
+  let routeCache = null;   // kết quả dò hướng tuyến gần nhất (xem convertMain)
   function convertMain(parsed, opts) {
     opts = opts || {};
     const report = (m, f) => opts.progress && opts.progress(m, f);
@@ -607,6 +608,9 @@
     const proj = makeProjector({ lon0: opts.lon0 || 105.0 });
     const warnings = [];
 
+    // Dò hướng tuyến (3.1–3.5) là bước lâu nhất. Kết quả được nhớ lại: khi chỉ đổi layer hình vẽ ga/depot
+    // trên cùng một file DXF (cùng layer tim tuyến, cùng kinh tuyến trục), lần chuyển đổi sau dùng lại ngay.
+    function routeLines() {
     // ---- 3.1 Các đường tim tuyến ----
     report('Đọc tim tuyến', 0.05);
     const polys = [];
@@ -827,6 +831,19 @@
     });
     allCodes.filter(c => !claimed.has(c) && candidates(labels[c]).length)
       .forEach(c => warnings.push(`Nhãn ${c} không thuộc tuyến nào trong cấu hình, bỏ qua.`));
+
+      return { features, summary };
+    }
+    const routeKey = JSON.stringify([[...alignLayers].sort(), opts.lon0 || 105.0, lineDefs.map(l => [l.id, l.color, l.branches])]);
+    let features, summary;
+    if (routeCache && routeCache.parsed === parsed && routeCache.key === routeKey) {
+      report('Dùng lại hướng tuyến đã dò', 0.6);
+      features = JSON.parse(routeCache.features); summary = JSON.parse(routeCache.summary);
+      warnings.push(...routeCache.warnings);
+    } else {
+      ({ features, summary } = routeLines());
+      routeCache = { parsed, key: routeKey, features: JSON.stringify(features), summary: JSON.stringify(summary), warnings: warnings.slice() };
+    }
 
     // ---- 3.6 Hình vẽ mặt bằng ga ----
     const planCount = extractStationPlans(parsed, opts.stationLayers || DEFAULT_STATION_LAYERS, features, proj, warnings);

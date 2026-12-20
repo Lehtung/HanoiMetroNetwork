@@ -1160,8 +1160,12 @@
         } catch (err) { reject(err); }
       }, 50));
     }
+    // Bộ chuyển đổi chỉ giữ MỘT file DXF đã đọc. parseId tăng mỗi lần đọc file mới, để biết bản xem trước
+    // còn chọn lại layer được (cùng file) hay phải đọc lại file.
+    let parseId = 0;
     return {
-      parse: (buffer, progress) => send({ cmd: 'parse', buffer }, [buffer], progress),
+      get parseId() { return parseId; },
+      parse: (buffer, progress) => { parseId++; return send({ cmd: 'parse', buffer }, [buffer], progress); },
       main: (opts, progress) => send({ cmd: 'main', opts }, null, progress),
       overlay: (opts, progress) => send({ cmd: 'overlay', opts }, null, progress)
     };
@@ -1222,15 +1226,17 @@
     preview = p;
     if (p.type === 'chinh') {
       renderMain(p.data);
-      fitVisible();
+      if (!p.keepView) fitVisible();
       $('preview-text').textContent = 'Đang xem trước bản đồ 5 tuyến mới (chưa lưu)';
     } else {
       p.layer = makeOverlayLayer(p.data, p.color, p.name).addTo(map);
-      if (p.layer.getBounds().isValid()) map.fitBounds(p.layer.getBounds(), { padding: [30, 30] });
+      if (!p.keepView && p.layer.getBounds().isValid()) map.fitBounds(p.layer.getBounds(), { padding: [30, 30] });
       $('preview-text').textContent = `Đang xem trước lớp "${p.name}" — ${p.data.features.length} đối tượng (chưa lưu)`;
       updateLabels();
     }
     $('preview-save').hidden = !(HAS_API && user && !mustChange);
+    // Xem trước từ DXF: cho chọn lại layer mà không phải đọc lại file
+    $('preview-layers').hidden = !p.dxf;
     $('preview-bar').classList.add('show');
   }
 
@@ -1245,6 +1251,19 @@
     if (!silent) toast('Đã huỷ xem trước.');
   }
   $('preview-cancel').onclick = () => cancelPreview(false);
+  /** Mở lại hộp chọn layer của bản xem trước hiện tại (giữ nguyên file và các lựa chọn đã có). */
+  $('preview-layers').onclick = () => {
+    if (!preview || !preview.dxf) return;
+    if (converter.parseId !== preview.dxf.parseId) {
+      toast('File DXF của bản xem trước này đã được thay bằng file khác. Hãy chọn lại file.', 7000); return;
+    }
+    const dlg = preview.type === 'chinh' ? 'main' : 'ov';
+    $(dlg + '-err').textContent = '';
+    $(dlg + '-convert').textContent = 'Cập nhật xem trước';
+    $(dlg + '-convert').disabled = false;
+    $(dlg + '-status').textContent = 'Đánh dấu thêm hoặc bỏ bớt layer rồi bấm "Cập nhật xem trước" (không phải đọc lại file).';
+    $(preview.type === 'chinh' ? 'dlg-main' : 'dlg-overlay').showModal();
+  };
   $('preview-download').onclick = () => {
     if (!preview) return;
     const safe = (preview.name || 'ban-do').replace(/[^\p{L}\p{N} _.-]/gu, '').trim() || 'ban-do';
@@ -1354,8 +1373,10 @@
       nameDepotPlans(r.data);           // gắn tên depot (theo hồ sơ) cho hình vẽ depot từ DXF
       await enrichWards(r.data);   // tên xã, phường cho từng ga
       const d = new Date(); const p = (n) => String(n).padStart(2, '0');
-      startPreview({ type: 'chinh', data: r.data, name: `${mainFileName.replace(/\.dxf$/i, '')} (${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()})`, note: '' });
-      $('main-status').textContent = 'Đã chuyển đổi. Kiểm tra trên bản đồ rồi bấm "Lưu lên máy chủ" ở thanh màu vàng phía trên.';
+      const again = !!(preview && preview.dxf && preview.type === 'chinh' && preview.dxf.parseId === converter.parseId);
+      startPreview({ type: 'chinh', data: r.data, name: `${mainFileName.replace(/\.dxf$/i, '')} (${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()})`, note: '',
+        dxf: { parseId: converter.parseId }, keepView: again });
+      $('main-status').textContent = 'Đã chuyển đổi. Kiểm tra trên bản đồ rồi bấm "Lưu lên máy chủ" ở thanh màu vàng phía trên; muốn đổi layer bấm "⚙ Chọn lại layer".';
       setTimeout(() => $('dlg-main').close(), 1200);
     } catch (err) { $('main-err').textContent = 'Lỗi chuyển đổi: ' + err.message; }
     finally { $('main-convert').disabled = false; }
@@ -1364,6 +1385,7 @@
   // ---- Hộp thoại: lớp phụ ----
   let ovSource = null;   // {kind:'dxf'} | {kind:'geojson', data}
   $('btn-upload-overlay').onclick = () => {
+    $('ov-convert').textContent = 'Chuyển đổi và xem trước';
     $('ov-file').value = ''; $('ov-dxf-options').hidden = true; $('ov-err').textContent = '';
     $('ov-status').textContent = ''; hideProgress('ov-progress'); $('ov-convert').disabled = true;
     $('ov-name').value = ''; $('ov-note').value = ''; ovSource = null;
@@ -1406,7 +1428,9 @@
         if (data.metadata && data.metadata.skippedOutside) toast(`Bỏ qua ${data.metadata.skippedOutside} đối tượng không nằm trong toạ độ VN-2000.`, 5000);
       }
       if (!data.features.length) { $('ov-err').textContent = 'Không có đối tượng nào để hiển thị.'; return; }
-      startPreview({ type: 'phu', data, name, color: $('ov-color').value, note: $('ov-note').value.trim() });
+      const again = !!(preview && preview.dxf && preview.type === 'phu' && preview.dxf.parseId === converter.parseId);
+      startPreview({ type: 'phu', data, name, color: $('ov-color').value, note: $('ov-note').value.trim(),
+        dxf: ovSource.kind === 'dxf' ? { parseId: converter.parseId } : null, keepView: again });
       $('dlg-overlay').close();
     } catch (err) { $('ov-err').textContent = 'Lỗi chuyển đổi: ' + err.message; }
     finally { $('ov-convert').disabled = false; }
@@ -1846,7 +1870,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261220h', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221a', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
