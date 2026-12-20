@@ -283,6 +283,12 @@
         <button class="btn block" id="btn-kml">🌏 Tải KML để mở bằng Google Earth</button>
       </div>
 
+      <div class="section">
+        <h2>Báo cáo</h2>
+        <button class="btn block" id="btn-report">📊 Báo cáo thống kê ga toàn mạng lưới (Excel)</button>
+        <div class="hint">Số ga, ga trung chuyển, khoảng cách ga (trung bình, lớn nhất, nhỏ nhất) từng tuyến và toàn mạng; danh sách khoảng cách, điểm trung chuyển, danh sách ga.</div>
+      </div>
+
     </div>
     <footer id="source-info">Đang tải dữ liệu…</footer>
   </aside>
@@ -455,6 +461,31 @@
 </dialog>
 
 <!-- Thêm lớp phụ -->
+<dialog id="dlg-report">
+  <div class="dlg">
+    <h3>Báo cáo thống kê ga toàn mạng lưới</h3>
+    <div class="body">
+      <div class="field">
+        <label for="rp-lang">Ngôn ngữ</label>
+        <select id="rp-lang"><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh (English)</option></select>
+      </div>
+      <div class="field">
+        <label for="rp-tr">Bán kính xác định ga trung chuyển (m)</label>
+        <input type="number" id="rp-tr" value="500" min="50" max="2000" step="50">
+        <div class="hint">Hai ga khác tuyến cách nhau không quá bán kính này được coi là ga trung chuyển (bản vẽ không ghi ga trung chuyển).</div>
+      </div>
+      <div id="rp-preview"></div>
+      <div class="hint">File Excel gồm 4 trang: Tổng hợp (có công thức lấy từ trang Khoảng cách ga), Khoảng cách ga, Ga trung chuyển, Danh sách ga.
+        Số liệu lấy theo bản đồ đang hiện trên màn hình (kể cả bản đang xem trước).</div>
+      <div class="err" id="rp-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" data-close>Đóng</button>
+      <button type="button" class="btn primary" id="rp-go">⬇ Kết xuất file Excel</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlg-near">
   <div class="dlg">
     <h3 id="near-title">Layer có nét vẽ quanh ga</h3>
@@ -582,10 +613,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261221b"></script>
-<script src="js/api.js?v=20261221b"></script>
-<script src="js/vn2000.js?v=20261221b"></script>
-<script src="js/dxf-convert.js?v=20261221b"></script>
-<script src="js/app.js?v=20261221b"></script>
+<script src="js/cau-hinh.js?v=20261221c"></script>
+<script src="js/api.js?v=20261221c"></script>
+<script src="js/vn2000.js?v=20261221c"></script>
+<script src="js/dxf-convert.js?v=20261221c"></script>
+<script src="js/xlsx-writer.js?v=20261221c"></script>
+<script src="js/thong-ke.js?v=20261221c"></script>
+<script src="js/app.js?v=20261221c"></script>
 </body>
 </html>

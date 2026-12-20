@@ -65,6 +65,14 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
+  /** Tải về một tệp nhị phân (vd file Excel). */
+  function downloadBytes(bytes, filename, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: type || 'application/octet-stream' }));
+    a.download = filename; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
   // Nút [data-close] trong mọi hộp thoại
   document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
@@ -1851,6 +1859,45 @@
   $('search').addEventListener('search', () => { if (!$('search').value) { $('search-results').innerHTML = ''; lastQuery = ''; } });
   $('search-go').onclick = () => runSearch(true);
 
+  // ---------- Báo cáo thống kê ga toàn mạng lưới (Excel) ----------
+  // Tính từ bản đồ đang hiện (js/thong-ke.js), dựng file .xlsx ngay trên trình duyệt (js/xlsx-writer.js).
+  function reportStats() { return ThongKe.compute(mainData || EMPTY_MAIN, { transferM: Math.max(50, Number($('rp-tr').value) || 500) }); }
+  function showReportPreview() {
+    try {
+      const st = reportStats(), n = st.network, f0 = (v) => Math.round(v).toLocaleString('vi-VN');
+      if (!n.stations) { $('rp-preview').innerHTML = '<div class="warn">Bản đồ đang hiện chưa có ga.</div>'; return; }
+      $('rp-preview').innerHTML = '<table class="sum"><tr><th>Tuyến</th><th class="n">Số ga</th><th class="n">Trung chuyển</th><th class="n">TB (m)</th><th class="n">Lớn nhất</th><th class="n">Nhỏ nhất</th></tr>' +
+        st.lines.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${l.stations}</td><td class="n">${l.interchange}</td><td class="n">${f0(l.avg)}</td><td class="n">${l.max ? f0(l.max.d) : ''}</td><td class="n">${l.min ? f0(l.min.d) : ''}</td></tr>`).join('') +
+        `<tr><th>Toàn mạng</th><th class="n">${n.stations}</th><th class="n">${n.interchangeStations}</th><th class="n">${f0(n.avg)}</th><th class="n">${n.max ? f0(n.max.d) : ''}</th><th class="n">${n.min ? f0(n.min.d) : ''}</th></tr></table>` +
+        `<div class="hint">${n.transferPoints} điểm trung chuyển · ${n.n} khoảng cách ga · ${n.routeKm.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} km tuyến.</div>`;
+    } catch (e) { $('rp-preview').innerHTML = ''; $('rp-err').textContent = 'Không tính được: ' + e.message; }
+  }
+  $('btn-report').onclick = () => {
+    $('rp-err').textContent = ''; $('rp-lang').value = loadState('rp-lang', 'vi');
+    showReportPreview(); $('dlg-report').showModal();
+  };
+  $('rp-tr').oninput = showReportPreview;
+  $('rp-go').onclick = () => {
+    $('rp-err').textContent = '';
+    try {
+      const st = reportStats();
+      if (!st.network.stations) { $('rp-err').textContent = 'Bản đồ đang hiện chưa có ga.'; return; }
+      const lang = $('rp-lang').value; saveState('rp-lang', lang);
+      const d = new Date(), p2 = (x) => String(x).padStart(2, '0');
+      const info = preview && preview.type === 'chinh' ? { ten: (preview.name || '') + ' (bản đang xem trước, chưa lưu)' } : (savedMain && savedMain.info) || {};
+      const meta = {
+        source: (lang === 'en' ? 'map ' : 'bản đồ ') + '"' + (info.ten || (mainData && mainData.metadata && mainData.metadata.source) || '') + '"',
+        time: `${p2(d.getHours())}:${p2(d.getMinutes())} ${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`,
+        user: user ? (user.ho_ten || user.ten) : ''
+      };
+      const bytes = XlsxWriter.build(ThongKe.workbook(st, lang, meta));
+      const name = (lang === 'en' ? 'Station_statistics_5_lines_' : 'Thong_ke_ga_5_tuyen_') + `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.xlsx`;
+      downloadBytes(bytes, name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      $('dlg-report').close();
+      toast('Đã tạo ' + name + ' (' + st.network.stations + ' ga, ' + st.network.n + ' khoảng cách).', 6000);
+    } catch (e) { $('rp-err').textContent = 'Lỗi: ' + e.message; }
+  };
+
   // ---------- Hộp "Tìm theo toạ độ": một điểm hoặc danh sách, WGS84 hoặc VN-2000 (chọn kinh tuyến trục) ----------
   const coordLayer = L.featureGroup();
   function coordOpts() {
@@ -1955,7 +2002,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221b', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221c', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
