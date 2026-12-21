@@ -5,7 +5,7 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 
 ## Nhận diện MRB
 
-Logo: tải file **img/logo-mrb.png** lên kho (xem img/README.md). Màu chủ đạo: js/cau-hinh.js, mục THEME.
+Giao diện và logo giống phần mềm Quản lý Hợp đồng MRB: logo **img/logo-mrb.png**, màu xanh đo từ logo (#438C44, #82C040) — sửa ở js/cau-hinh.js, mục THEME.
 Hình đại diện người dùng (góc phải thanh tiêu đề) mở menu: Đổi mật khẩu, Quản trị hệ thống (tài khoản Quản trị), Đăng xuất.
 
 ## Tính năng

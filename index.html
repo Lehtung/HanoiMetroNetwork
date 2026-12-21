@@ -6,8 +6,10 @@
 <title>Quy hoạch mạng lưới đường sắt</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-  :root { --bg: #fff; --ink: #1c2430; --muted: #667085; --line: #e4e7ec; --accent: #1565C0; --danger: #b42318; --soft: #f6f8fb;
-    --brand: #0B3A6E; --brand-2: #12508F; --highlight: #D71920; }
+  :root { --bg: #fff; --ink: #17241a; --muted: #56685a; --line: #d4ddcf; --accent: #357a39; --danger: #b3261e; --soft: #f3f6f1;
+    /* Nhận diện MRB (giống phần mềm Quản lý Hợp đồng): màu đo từ logo */
+    --brand: #438c44; --brand-2: #82c040; --brand-deep: #1f4d24; --sunken: #e8eee4;
+    --font-ui: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); }
   #gate { position: fixed; inset: 0; z-index: 5000; display: flex; align-items: center; justify-content: center;
@@ -23,45 +25,49 @@
   /* ---------- Bảng điều khiển bên trái ---------- */
   #panel { width: 330px; flex: none; background: var(--bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; z-index: 800; }
   #app.panel-hidden #panel { display: none; }
-  /* ---------- Nhận diện MRB: thanh tiêu đề, logo, hình đại diện ---------- */
-  #panel header.brand { padding: 12px 14px 10px; background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff;
-    border-bottom: 3px solid var(--highlight); }
+  /* ---------- Nhận diện MRB (giống phần mềm Quản lý Hợp đồng): thanh tiêu đề, logo, menu người dùng ---------- */
+  body { font-family: var(--font-ui); }
+  #panel header.brand { padding: 12px 14px 11px; color: #fff; border-bottom: 4px solid var(--brand-2);
+    background: linear-gradient(100deg, var(--brand-deep) 0%, var(--brand) 70%, #5fa443 100%); }
   .brand-row { display: flex; align-items: center; gap: 10px; }
-  .brand-logo, .gate-logo { flex: none; display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 8px; }
-  .brand-logo { width: 42px; height: 42px; padding: 3px; }
-  .gate-logo { width: 76px; height: 76px; padding: 6px; margin-bottom: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
-  .mrb-logo { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .mrb-fallback { font-weight: 800; color: var(--brand); letter-spacing: .02em; font-size: 13px; }
-  .gate-logo .mrb-fallback { font-size: 22px; }
+  .brand-logo, .gate-logo, .dlg-logo { flex: none; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 0 0 3px rgba(130,192,64,.45); }
+  .brand-logo { width: 46px; height: 46px; }
+  .brand-logo .mrb-logo { width: 34px; height: auto; }
+  .gate-logo, .dlg-logo { width: 64px; height: 64px; margin: 0 auto 10px; }
+  .gate-logo .mrb-logo, .dlg-logo .mrb-logo { width: 48px; height: auto; }
+  .mrb-fallback { font-weight: 800; color: var(--brand); font-size: 12px; }
   .brand-text { flex: 1; min-width: 0; }
-  #panel h1 { font-size: 15.5px; margin: 0 0 2px; line-height: 1.25; color: #fff; }
-  .brand-sub { font-size: 11.5px; color: rgba(255,255,255,.82); }
+  .brand-org { font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; line-height: 1.3; }
+  #panel h1 { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #d9f2bf; margin: 3px 0 0; line-height: 1.3; }
   #panel header .userbar { color: rgba(255,255,255,.9); }
-  #panel header .userbar .sub { color: rgba(255,255,255,.8); }
+  #panel header .userbar .sub { color: #dcebd6; }
   #panel header .userbar:empty { display: none; }
+  /* Menu người dùng: bấm hình đại diện → Đổi mật khẩu, Quản trị hệ thống, Đăng xuất */
   .user-menu { position: relative; flex: none; }
-  .avatar { width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); background: var(--highlight); color: #fff;
-    font-weight: 700; font-size: 13px; padding: 0; letter-spacing: .02em; }
-  .avatar:hover, .avatar[aria-expanded="true"] { box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
-  .dropdown { position: absolute; right: 0; top: 44px; width: 250px; background: #fff; color: var(--ink); border: 1px solid var(--line);
-    border-radius: 10px; box-shadow: 0 10px 30px rgba(15,23,42,.22); z-index: 3000; overflow: hidden; }
-  .dropdown .dd-head { padding: 11px 13px; background: var(--soft); border-bottom: 1px solid var(--line); }
-  .dropdown .dd-name { font-weight: 700; font-size: 13.5px; }
-  .dropdown .dd-role { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .dropdown .dd-item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; border: 0; background: none;
-    padding: 9px 13px; font-size: 13.5px; color: var(--ink); }
-  .dropdown .dd-item:hover, .dropdown .dd-item:focus { background: #eef4fb; outline: none; }
-  .dropdown .dd-item.danger { color: var(--danger); border-top: 1px solid var(--line); }
-  .dropdown .dd-ico { width: 18px; text-align: center; }
-  #gate { background: linear-gradient(135deg, var(--brand), var(--brand-2)) !important; }
-  .gate-card { border-top: 4px solid var(--highlight); }
-  .login-head { display: flex; align-items: center; gap: 12px; background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff !important;
-    border-bottom: 3px solid var(--highlight) !important; }
-  .login-head .brand-sub { font-weight: 400; }
-  .dlg-logo { flex: none; width: 46px; height: 46px; padding: 4px; background: #fff; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; }
-  .gate-title { color: var(--brand) !important; }
-  .section h2 { color: var(--brand); }
-  #panel h1 + .sub { color: rgba(255,255,255,.82); }
+  .avatar { width: 38px; height: 38px; border-radius: 50%; border: 0; background: #fff; color: var(--brand-deep); font-weight: 700; font-size: 13px;
+    padding: 0; letter-spacing: .02em; box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
+  .avatar:hover, .avatar[aria-expanded="true"] { box-shadow: 0 0 0 4px rgba(255,255,255,.3); }
+  .avatar.lg { width: 44px; height: 44px; box-shadow: none; background: var(--sunken); flex: none; }
+  .dropdown { position: absolute; right: 0; top: calc(100% + 8px); min-width: 250px; z-index: 3000; background: #fff; color: var(--ink);
+    border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 6px; display: flex; flex-direction: column; }
+  .dropdown[hidden] { display: none; }
+  .dd-who { display: flex; align-items: center; gap: 12px; padding: 10px 10px 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  .dd-who b { display: block; font-size: 14px; }
+  .dd-who span { font-size: 12px; color: var(--muted); }
+  .dd-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 6px; border: 0; background: none;
+    color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+  .dd-item:hover, .dd-item:focus { background: var(--sunken); outline: none; }
+  .dd-item svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; color: var(--muted); }
+  .dd-item .sub { display: block; font-size: 11.5px; }
+  .dd-item.logout { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 11px; border-radius: 0 0 6px 6px; }
+  /* Màn hình và hộp đăng nhập */
+  #gate { background: linear-gradient(160deg, var(--brand-deep) 0%, var(--brand) 60%, #5fa443 100%) !important; }
+  .gate-card { text-align: center; }
+  .gate-title { color: var(--ink) !important; font-size: 16px !important; text-transform: uppercase; letter-spacing: .04em; }
+  .login-head { display: block !important; text-align: center; border-bottom: 0 !important; padding-top: 24px !important; }
+  .login-title { font-size: 16px; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; }
+  .login-sub { font-size: 12.5px; color: var(--muted); font-weight: 400; }
+  .section h2 { color: var(--accent); }
   .sub { font-size: 12px; color: var(--muted); }
   .userbar { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; flex-wrap: wrap; }
   .userbar .who { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -237,9 +243,9 @@
 <!-- Màn hình chặn: phải đăng nhập mới xem bản đồ và dùng các chức năng -->
 <div id="gate">
   <div class="gate-card">
-    <span class="gate-logo"><img class="mrb-logo" alt="MRB" hidden><span class="mrb-fallback">MRB</span></span>
-    <div class="gate-title">Quy hoạch mạng lưới đường sắt</div>
-    <div class="gate-sub">Ban Quản lý Đường sắt Đô thị Hà Nội</div>
+    <span class="gate-logo"><img class="mrb-logo" alt="Logo Ban Quản lý Đường sắt Đô thị Hà Nội" hidden><span class="mrb-fallback">MRB</span></span>
+    <div class="gate-title">Ban Quản lý Đường sắt Đô thị Hà Nội</div>
+    <div class="gate-sub">Quy hoạch mạng lưới đường sắt</div>
     <p id="gate-msg">Đang kiểm tra phiên đăng nhập…</p>
     <button class="btn primary" id="gate-login" hidden>Đăng nhập</button>
   </div>
@@ -248,10 +254,10 @@
   <aside id="panel">
     <header class="brand">
       <div class="brand-row">
-        <span class="brand-logo"><img class="mrb-logo" alt="MRB" hidden><span class="mrb-fallback">MRB</span></span>
+        <span class="brand-logo"><img class="mrb-logo" alt="Logo Ban Quản lý Đường sắt Đô thị Hà Nội" hidden><span class="mrb-fallback">MRB</span></span>
         <div class="brand-text">
+          <div class="brand-org">Ban Quản lý Đường sắt Đô thị Hà Nội</div>
           <h1>Quy hoạch mạng lưới đường sắt</h1>
-          <div class="brand-sub">Ban Quản lý Đường sắt Đô thị Hà Nội</div>
         </div>
         <!-- Hình đại diện người dùng: bấm để mở menu Đổi mật khẩu, Quản trị hệ thống, Đăng xuất -->
         <div class="user-menu" id="user-menu" hidden>
@@ -383,8 +389,9 @@
 <!-- Đăng nhập -->
 <dialog id="dlg-login">
   <form class="dlg" id="form-login">
-    <h3 class="login-head"><span class="dlg-logo"><img class="mrb-logo" alt="MRB" hidden><span class="mrb-fallback">MRB</span></span>
-      <span>Quy hoạch mạng lưới đường sắt<br><span class="brand-sub">Ban Quản lý Đường sắt Đô thị Hà Nội · Đăng nhập</span></span></h3>
+    <h3 class="login-head"><span class="dlg-logo"><img class="mrb-logo" alt="Logo Ban Quản lý Đường sắt Đô thị Hà Nội" hidden><span class="mrb-fallback">MRB</span></span>
+      <div class="login-title">Ban Quản lý Đường sắt Đô thị Hà Nội</div>
+      <div class="login-sub">Quy hoạch mạng lưới đường sắt · Đăng nhập</div></h3>
     <div class="body">
       <div class="field"><label for="login-user">Tên đăng nhập</label><input type="text" id="login-user" autocomplete="username" required></div>
       <div class="field"><label for="login-pass">Mật khẩu</label><input type="password" id="login-pass" autocomplete="current-password" required></div>
@@ -658,12 +665,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261221f"></script>
-<script src="js/api.js?v=20261221f"></script>
-<script src="js/vn2000.js?v=20261221f"></script>
-<script src="js/dxf-convert.js?v=20261221f"></script>
-<script src="js/xlsx-writer.js?v=20261221f"></script>
-<script src="js/thong-ke.js?v=20261221f"></script>
-<script src="js/app.js?v=20261221f"></script>
+<script src="js/cau-hinh.js?v=20261221g"></script>
+<script src="js/api.js?v=20261221g"></script>
+<script src="js/vn2000.js?v=20261221g"></script>
+<script src="js/dxf-convert.js?v=20261221g"></script>
+<script src="js/xlsx-writer.js?v=20261221g"></script>
+<script src="js/thong-ke.js?v=20261221g"></script>
+<script src="js/app.js?v=20261221g"></script>
 </body>
 </html>

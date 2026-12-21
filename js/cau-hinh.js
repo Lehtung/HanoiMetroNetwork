@@ -12,11 +12,12 @@ window.CAU_HINH_WEB = {
   API_TAI_KHOAN: 'https://script.google.com/macros/s/AKfycbxYPn814r58wJ7-IlS0HBRNqX2u6V5KLAieK8jotSPCTHadPLnXLjJSjWuKmBEvSV2h/exec',
   GOOGLE_MAPS_KEY: '',
   THOI_GIAN_CHO_MS: 90000,  // chờ máy chủ tối đa 90 giây
-  // Nhận diện MRB: logo đặt ở img/logo-mrb.png (PNG hoặc SVG nền trong); màu chủ đạo theo bộ nhận diện của Ban.
+  // Nhận diện MRB — giống phần mềm Quản lý Hợp đồng MRB (màu đo từ logo MRB). Logo: img/logo-mrb.png
   LOGO_URL: 'img/logo-mrb.png',
   THEME: {
-    primary: '#0B3A6E',   // xanh đậm: thanh tiêu đề, nút chính
-    accent: '#1565C0',    // xanh nhạt hơn: liên kết, ô đánh dấu
-    highlight: '#D71920'  // đỏ: điểm nhấn (đường kẻ dưới thanh tiêu đề)
+    primary: '#438C44',   // xanh đậm của logo (vòng cung, nét M): nền thanh tiêu đề
+    secondary: '#82C040', // xanh lá (mặt sáng chữ M): vạch dưới thanh tiêu đề, điểm nhấn
+    deep: '#1F4D24',      // xanh rất đậm: đầu dải chuyển màu
+    accent: '#357A39'     // nút chính, liên kết, ô đánh dấu
   }
 };

@@ -1004,9 +1004,10 @@
   (function applyBranding() {
     const th = (window.CAU_HINH_WEB || {}).THEME || {};
     const root = document.documentElement.style;
-    if (th.primary) { root.setProperty('--brand', th.primary); root.setProperty('--brand-2', th.primary2 || shadeColor(th.primary, 18)); }
+    if (th.primary) root.setProperty('--brand', th.primary);
+    if (th.secondary) root.setProperty('--brand-2', th.secondary);
+    root.setProperty('--brand-deep', th.deep || (th.primary ? shadeColor(th.primary, -14) : '#1f4d24'));
     if (th.accent) root.setProperty('--accent', th.accent);
-    if (th.highlight) root.setProperty('--highlight', th.highlight);
     const logo = (window.CAU_HINH_WEB || {}).LOGO_URL;
     // Có file logo thì hiện logo; không có (hoặc lỗi) thì giữ chữ "MRB"
     document.querySelectorAll('.mrb-logo').forEach(img => {
@@ -1032,18 +1033,24 @@
   }
   function closeUserMenu() { $('user-dropdown').hidden = true; $('avatar-btn').setAttribute('aria-expanded', 'false'); }
   function buildUserMenu() {
+    // Biểu tượng nét mảnh giống menu người dùng của phần mềm Quản lý Hợp đồng
+    const ICON = {
+      lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+      gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+      logout: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg>'
+    };
     const items = [
-      { ico: '🔑', text: 'Đổi mật khẩu', run: () => openPassword(false) },
-      coQuyen('quan_tri') ? { ico: '⚙️', text: 'Quản trị hệ thống', sub: 'Tài khoản, phân quyền, nhật ký', run: () => $('btn-admin').click() } : null,
-      { ico: '🚪', text: 'Đăng xuất', danger: true, run: async () => { goi('dang_xuat').catch(() => {}); setUser(null); toast('Đã đăng xuất.'); } }
+      { ico: ICON.lock, text: 'Đổi mật khẩu', run: () => openPassword(false) },
+      coQuyen('quan_tri') ? { ico: ICON.gear, text: 'Quản trị hệ thống', sub: 'Tài khoản, phân quyền, nhật ký', run: () => $('btn-admin').click() } : null,
+      { ico: ICON.logout, text: 'Đăng xuất', cls: 'logout', run: async () => { goi('dang_xuat').catch(() => {}); setUser(null); toast('Đã đăng xuất.'); } }
     ].filter(Boolean);
     const dd = $('user-dropdown');
-    dd.innerHTML = `<div class="dd-head"><div class="dd-name">${esc(user.ho_ten || user.ten)}</div>` +
-      `<div class="dd-role">${esc(user.ten)} · ${esc(VAI_TRO[user.vai_tro] || user.vai_tro)}</div></div>`;
+    dd.innerHTML = `<div class="dd-who"><span class="avatar lg" style="display:grid;place-items:center">${esc(initialsOf(user))}</span>` +
+      `<div><b>${esc(user.ho_ten || user.ten)}</b><span>${esc(user.ten)} · ${esc(VAI_TRO[user.vai_tro] || user.vai_tro)}</span></div></div>`;
     items.forEach(it => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'dd-item' + (it.danger ? ' danger' : ''); b.setAttribute('role', 'menuitem');
-      b.innerHTML = `<span class="dd-ico">${it.ico}</span><span>${esc(it.text)}${it.sub ? `<br><span class="sub">${esc(it.sub)}</span>` : ''}</span>`;
+      b.type = 'button'; b.className = 'dd-item' + (it.cls ? ' ' + it.cls : ''); b.setAttribute('role', 'menuitem');
+      b.innerHTML = `${it.ico}<span>${esc(it.text)}${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ''}</span>`;
       b.onclick = () => { closeUserMenu(); it.run(); };
       dd.appendChild(b);
     });
@@ -2097,7 +2104,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221f', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221g', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
