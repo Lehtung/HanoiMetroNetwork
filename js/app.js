@@ -1,5 +1,5 @@
 /*
- * Bản đồ quy hoạch 5 tuyến ĐSĐT Hà Nội — logic trang.
+ * Quy hoạch mạng lưới đường sắt (bản đồ quy hoạch các tuyến ĐSĐT Hà Nội) — logic trang.
  *  1. Tiện ích chung, gọi máy chủ (Google Apps Script)
  *  2. Bản đồ, nền bản đồ, nút toàn màn hình
  *  3. Vẽ bản đồ chính (tuyến + ga)
@@ -125,7 +125,7 @@
     $('map').classList.toggle('dark', !!def.dark);
     $('custom-base').classList.toggle('show', !!def.custom);
     if (def.custom) $('custom-url').value = loadState('custom-url', '');
-    document.querySelectorAll('.base').forEach(b => b.classList.toggle('active', b.dataset.id === def.id));
+    $('base-select').value = def.id;
     currentBaseId = def.id;
     saveState('base', def.id);
   }
@@ -183,13 +183,14 @@
   }
   map.on('moveend', updateGoogleAttribution);
 
+  // Danh sách thả xuống các nền bản đồ
   BASEMAPS.forEach(b => {
-    const btn = document.createElement('button');
-    btn.className = 'base'; btn.dataset.id = b.id; btn.textContent = b.name;
-    if (b.google && !GOOGLE_KEY) { btn.classList.add('needs-key'); btn.title = 'Cần khoá Google Maps Platform (xem HUONG_DAN_GOOGLE.md)'; }
-    btn.onclick = () => setBasemap(b.id);
-    $('base-list').appendChild(btn);
+    const o = document.createElement('option');
+    o.value = b.id;
+    o.textContent = b.name + (b.google && !GOOGLE_KEY ? ' (cần khoá Google)' : '');
+    $('base-select').appendChild(o);
   });
+  $('base-select').onchange = () => setBasemap($('base-select').value);
   $('custom-apply').onclick = () => {
     const u = $('custom-url').value.trim();
     if (u && !/^https:\/\/.+\{z\}.+\{[xy]\}.+\{[xy]\}/.test(u)) { toast('Địa chỉ cần có dạng https://…/{z}/{x}/{y}.png'); return; }
@@ -213,6 +214,14 @@
       const ar = L.DomUtil.create('a', 'map-btn', box);
       ar.href = '#'; ar.title = 'Đo diện tích'; ar.textContent = '⬠'; ar.id = 'btn-area';
       L.DomEvent.on(ar, 'click', (e) => { L.DomEvent.preventDefault(e); ar.blur(); setMeasureMode(measureMode === 'area' ? null : 'area'); });
+      // Báo cáo thống kê ga toàn mạng lưới (xuất Excel): chỉ có biểu tượng, chú thích khi rê chuột
+      const rp = L.DomUtil.create('a', 'map-btn', box);
+      rp.href = '#'; rp.title = 'Báo cáo thống kê ga toàn mạng lưới (xuất file Excel)'; rp.id = 'btn-report';
+      rp.setAttribute('aria-label', rp.title);
+      rp.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" style="vertical-align:middle" aria-hidden="true">' +
+        '<rect x="3" y="3" width="18" height="18" rx="3" fill="#1D6F42"/>' +
+        '<path d="M8 7.5l3 4.5-3 4.5h2.3l1.8-2.9 1.8 2.9H16l-3-4.5 3-4.5h-2.3l-1.6 2.7-1.7-2.7z" fill="#fff"/></svg>';
+      L.DomEvent.on(rp, 'click', (e) => { L.DomEvent.preventDefault(e); rp.blur(); openReport(); });
       const sv = L.DomUtil.create('a', 'map-btn', box);
       sv.href = '#'; sv.title = 'Xem Street View: bấm nút này rồi bấm vào một điểm trên bản đồ'; sv.textContent = '🚶'; sv.id = 'btn-sv';
       L.DomEvent.disableClickPropagation(box);
@@ -871,7 +880,7 @@
       el.innerHTML = `Bản đồ chính: <b>${esc(info.ten)}</b><br>Tải lên bởi ${esc(info.nguoi_tai)} lúc ${esc(fmtTime(info.thoi_gian))}.` +
         (info.ghi_chu ? `<br>${esc(info.ghi_chu)}` : '') + '<br>Hệ VN-2000 Hà Nội đã chuyển sang WGS84.';
     } else {
-      el.innerHTML = 'Máy chủ chưa có bản đồ 5 tuyến. Tài khoản Biên tập, Quản trị: bấm <b>⬆ Cập nhật 5 tuyến từ file DXF</b> để nạp bản đồ.';
+      el.innerHTML = 'Máy chủ chưa có dữ liệu tuyến. Tài khoản Biên tập, Quản trị: bấm <b>⬆ Cập nhật dữ liệu tuyến</b> để nạp bản đồ.';
     }
   }
 
@@ -1345,7 +1354,7 @@
     if (p.type === 'chinh') {
       renderMain(p.data);
       if (!p.keepView) fitVisible();
-      $('preview-text').textContent = 'Đang xem trước bản đồ 5 tuyến mới (chưa lưu)';
+      $('preview-text').textContent = 'Đang xem trước dữ liệu tuyến mới (chưa lưu)';
     } else {
       p.layer = makeOverlayLayer(p.data, p.color, p.name).addTo(map);
       if (!p.keepView && p.layer.getBounds().isValid()) map.fitBounds(p.layer.getBounds(), { padding: [30, 30] });
@@ -1389,7 +1398,7 @@
   };
   $('preview-save').onclick = () => {
     if (!preview) return;
-    $('save-title').textContent = preview.type === 'chinh' ? 'Lưu bản đồ 5 tuyến mới' : 'Lưu lớp bản đồ phụ';
+    $('save-title').textContent = preview.type === 'chinh' ? 'Lưu dữ liệu tuyến mới' : 'Lưu lớp bản đồ phụ';
     $('save-name').value = preview.name || '';
     $('save-note').value = preview.note || '';
     $('save-err').textContent = '';
@@ -1412,13 +1421,13 @@
       $('dlg-save').close();
       if (!wasMain) overlayOn[r.id] = true;
       await refreshServerList(wasMain);
-      toast(wasMain ? 'Đã lưu và áp dụng bản đồ 5 tuyến mới.' : 'Đã lưu lớp phụ.');
+      toast(wasMain ? 'Đã lưu và áp dụng dữ liệu tuyến mới.' : 'Đã lưu lớp phụ.');
     } catch (err) {
       $('save-err').textContent = err.message;
     } finally { btn.disabled = false; }
   });
 
-  // ---- Hộp thoại: cập nhật 5 tuyến ----
+  // ---- Hộp thoại: cập nhật dữ liệu tuyến ----
   let mainFileName = '';
   let mainGeo = null;   // file bản đồ .geojson đã chọn (thay cho DXF)
   $('btn-upload-main').onclick = () => {
@@ -1439,7 +1448,7 @@
         const gj = JSON.parse(await f.text());
         if (!gj || gj.type !== 'FeatureCollection' || !Array.isArray(gj.features)) throw new Error('không phải GeoJSON FeatureCollection');
         if (!gj.features.some(x => x.properties && x.properties.kind === 'line') || !(gj.metadata && Array.isArray(gj.metadata.lines)))
-          throw new Error('file không phải bản đồ 5 tuyến của phần mềm này (thiếu tim tuyến hoặc danh sách tuyến)');
+          throw new Error('file không phải bản đồ tuyến của phần mềm này (thiếu tim tuyến hoặc danh sách tuyến)');
         mainGeo = gj;
         const n = (k) => gj.features.filter(x => x.properties && x.properties.kind === k).length;
         $('main-status').textContent = `Đã đọc ${f.name}: ${gj.metadata.lines.length} tuyến, ${n('station')} ga, ${n('station_plan')} nét hình ga, ${n('ward')} xã, phường.`;
@@ -1901,10 +1910,10 @@
         `<div class="hint">${n.transferPoints} điểm trung chuyển · ${n.n} khoảng cách ga · ${n.routeKm.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} km tuyến.</div>`;
     } catch (e) { $('rp-preview').innerHTML = ''; $('rp-err').textContent = 'Không tính được: ' + e.message; }
   }
-  $('btn-report').onclick = () => {
+  function openReport() {
     $('rp-err').textContent = ''; $('rp-lang').value = loadState('rp-lang', 'vi');
     showReportPreview(); $('dlg-report').showModal();
-  };
+  }
   $('rp-tr').oninput = showReportPreview;
   $('rp-go').onclick = () => {
     $('rp-err').textContent = '';
@@ -2031,7 +2040,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221d', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221e', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
@@ -2181,7 +2190,7 @@
     const kc = (hex) => { const h = hex.replace('#', ''); return 'ff' + h.slice(4, 6) + h.slice(2, 4) + h.slice(0, 2); };
     const x = (t) => esc(t);
     const coord = (c) => c[0] + ',' + c[1] + ',0';
-    let out = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Quy hoạch 5 tuyến ĐSĐT Hà Nội</name>';
+    let out = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Quy hoạch mạng lưới đường sắt</name>';
     lines.forEach(ln => {
       out += `<Style id="s${ln.id}"><LineStyle><color>${kc(ln.color)}</color><width>4</width></LineStyle><PolyStyle><color>66${kc(ln.color).slice(2)}</color></PolyStyle><IconStyle><color>${kc(ln.color)}</color></IconStyle></Style>`;
     });
@@ -2252,13 +2261,13 @@
     renderUserbar();
     buildOverlayList();
     // Dữ liệu tuyến chỉ lưu trên máy chủ (Google Drive), tải về sau khi đăng nhập
-    toast('Đang tải bản đồ 5 tuyến từ máy chủ…', 60000);
+    toast('Đang tải dữ liệu tuyến từ máy chủ…', 60000);
     try {
       await refreshServerList(true);
       if (savedMain) { fitVisible(); toast('Đã tải bản đồ: ' + savedMain.info.ten, 4000); }
       else toast(coQuyen('bien_tap')
-        ? 'Máy chủ chưa có bản đồ 5 tuyến. Bấm "⬆ Cập nhật 5 tuyến từ file DXF" và chọn file bản đồ (.geojson) hoặc file DXF.'
-        : 'Máy chủ chưa có bản đồ 5 tuyến. Đề nghị quản trị viên nạp bản đồ.', 15000);
+        ? 'Máy chủ chưa có dữ liệu tuyến. Bấm "⬆ Cập nhật dữ liệu tuyến" và chọn file bản đồ (.geojson) hoặc file DXF.'
+        : 'Máy chủ chưa có dữ liệu tuyến. Đề nghị quản trị viên nạp bản đồ.', 15000);
       if ($('opt-wards').checked) showWards(true);
     } catch (err) {
       toast('Không tải được bản đồ từ máy chủ: ' + err.message + ' Nhấn F5 để thử lại.', 20000);

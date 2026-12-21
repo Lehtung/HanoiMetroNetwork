@@ -8,7 +8,7 @@ Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 **Phải đăng nhập mới xem được bản đồ.** Mở trang chỉ thấy hộp đăng nhập (tài khoản Metro Simulation, mọi vai trò);
 **dữ liệu tuyến, nhà ga, hình ga và ranh giới xã, phường theo hồ sơ không để trên GitHub** mà lưu trên máy chủ kho bản đồ
 (Google Drive của tài khoản chạy Apps Script); máy chủ (từ bản 2.1.0) chỉ gửi bản đồ cho người đã đăng nhập.
-Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật 5 tuyến từ file DXF** (chọn file DXF hoặc file bản đồ `.geojson`).
+Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật dữ liệu tuyến** (chọn file DXF hoặc file bản đồ `.geojson`).
 
 **Xem bản đồ (mọi tài khoản, kể cả "chỉ xem")**
 - **Tìm ga, địa điểm** (đầu bảng bên trái): mã ga, tên xã/phường, tên địa điểm hoặc địa chỉ (OpenStreetMap – Nominatim,
@@ -45,7 +45,7 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật 5 t
 - Bật/tắt các lớp bản đồ phụ đã được tải lên.
 
 **Tài khoản Biên tập, Quản trị**
-- **Cập nhật 5 tuyến từ file DXF**: chọn file DXF bản vẽ tổng hợp → trang tự tách tim tuyến, nhà ga và
+- **Cập nhật dữ liệu tuyến**: chọn file DXF bản vẽ tổng hợp → trang tự tách tim tuyến, nhà ga và
   **hình vẽ mặt bằng ga** (chọn layer, bung cả khối lồng nhau), gán tên xã, phường cho ga
   → xem trước trên bản đồ → lưu lên máy chủ. Mọi phiên bản đều được giữ lại.
 - **Thêm lớp bản đồ phụ** từ DXF (chọn layer), GeoJSON hoặc KML: ranh GPMB, quy hoạch, depot…

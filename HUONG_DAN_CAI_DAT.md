@@ -76,7 +76,7 @@ Mọi bước làm trên trình duyệt Chrome, không cần cài phần mềm, 
 Dữ liệu tuyến không để trên GitHub, nên lần đầu máy chủ chưa có bản đồ (trang hiện bản đồ trống).
 
 1. Mở **https://lehtung.github.io/HanoiMetroNetwork/**, nhấn **Ctrl + F5**, đăng nhập bằng tài khoản **Quản trị** hoặc **Biên tập**.
-2. Ở bảng bên trái, mục **Quản lý dữ liệu**, bấm **⬆ Cập nhật 5 tuyến từ file DXF**.
+2. Ở bảng bên trái, mục **Quản lý dữ liệu**, bấm **⬆ Cập nhật dữ liệu tuyến**.
 3. Ô **1. Chọn file**: chọn file bản đồ gốc `Ban_do_5_tuyen_goc.geojson` (đã có sẵn tuyến, ga, hình ga và ranh giới
    xã, phường theo hồ sơ) → bấm **Xem trước**. Hoặc chọn file DXF bản vẽ tổng hợp → chọn layer → **Chuyển đổi và xem trước**.
 4. Kiểm tra trên bản đồ, bấm **Lưu lên máy chủ** ở thanh màu vàng phía trên → đặt tên → **Lưu**.

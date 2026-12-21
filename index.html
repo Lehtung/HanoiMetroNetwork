@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bản đồ quy hoạch 5 tuyến đường sắt đô thị Hà Nội</title>
+<title>Quy hoạch mạng lưới đường sắt</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
   :root { --bg: #fff; --ink: #1c2430; --muted: #667085; --line: #e4e7ec; --accent: #0b5cad; --danger: #b42318; --soft: #f6f8fb; }
@@ -152,6 +152,7 @@
   .progress.show { display: block; }
   .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .near-badge { font-size: 10.5px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 8px; padding: 0 5px; margin-left: 4px; white-space: nowrap; }
+  #base-select { width: 100%; padding: 6px 8px; font-size: 13px; }
   .pick-all { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; flex-wrap: wrap; }
   .pick-all label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .layer-pick { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 6px; }
@@ -198,7 +199,7 @@
 <!-- Màn hình chặn: phải đăng nhập mới xem bản đồ và dùng các chức năng -->
 <div id="gate">
   <div class="gate-card">
-    <div class="gate-title">Quy hoạch 5 tuyến đường sắt đô thị Hà Nội</div>
+    <div class="gate-title">Quy hoạch mạng lưới đường sắt</div>
     <div class="gate-sub">Ban Quản lý Đường sắt Đô thị Hà Nội</div>
     <p id="gate-msg">Đang kiểm tra phiên đăng nhập…</p>
     <button class="btn primary" id="gate-login" hidden>Đăng nhập</button>
@@ -207,7 +208,7 @@
 <div id="app">
   <aside id="panel">
     <header>
-      <h1>Quy hoạch 5 tuyến đường sắt đô thị Hà Nội</h1>
+      <h1>Quy hoạch mạng lưới đường sắt</h1>
       <div class="sub">Tuyến 1, 2, 8, 10, 14 · Ban Quản lý Đường sắt Đô thị Hà Nội</div>
       <div class="userbar" id="userbar"></div>
     </header>
@@ -241,7 +242,7 @@
 
       <div class="section" id="manage-section" hidden>
         <h2>Quản lý dữ liệu</h2>
-        <button class="btn block" id="btn-upload-main">⬆ Cập nhật 5 tuyến từ file DXF</button>
+        <button class="btn block" id="btn-upload-main" title="Từ file DXF bản vẽ tổng hợp hoặc file bản đồ .geojson">⬆ Cập nhật dữ liệu tuyến</button>
         <button class="btn block" id="btn-upload-overlay">＋ Thêm lớp bản đồ phụ (DXF, GeoJSON, KML)</button>
         <button class="btn block" id="btn-versions" hidden>🕘 Phiên bản bản đồ chính</button>
         <button class="btn block" id="btn-admin" hidden>👥 Quản trị tài khoản (chung Metro Simulation)</button>
@@ -270,7 +271,7 @@
 
       <div class="section">
         <h2>Nền bản đồ</h2>
-        <div class="bases" id="base-list"></div>
+        <select id="base-select" title="Chọn nền bản đồ"></select>
         <div class="custom-base" id="custom-base">
           <input type="text" id="custom-url" placeholder="https://…/{z}/{x}/{y}.png">
           <button class="btn small" id="custom-apply">Áp dụng</button>
@@ -281,12 +282,6 @@
         <h2>Google Earth và Street View</h2>
         <div class="hint" style="margin-bottom:8px">Bấm nút 🚶 trên bản đồ rồi bấm vào một điểm để xem Street View. Bấm vào ga để mở Street View, Google Earth, Google Maps tại ga đó.</div>
         <button class="btn block" id="btn-kml">🌏 Tải KML để mở bằng Google Earth</button>
-      </div>
-
-      <div class="section">
-        <h2>Báo cáo</h2>
-        <button class="btn block" id="btn-report">📊 Báo cáo thống kê ga toàn mạng lưới (Excel)</button>
-        <div class="hint">Số ga, ga trung chuyển, khoảng cách ga (trung bình, lớn nhất, nhỏ nhất) từng tuyến và toàn mạng; danh sách khoảng cách, điểm trung chuyển, danh sách ga.</div>
       </div>
 
     </div>
@@ -339,7 +334,7 @@
 <!-- Đăng nhập -->
 <dialog id="dlg-login">
   <form class="dlg" id="form-login">
-    <h3>Đăng nhập · Quy hoạch 5 tuyến ĐSĐT Hà Nội</h3>
+    <h3>Đăng nhập · Quy hoạch mạng lưới đường sắt</h3>
     <div class="body">
       <div class="field"><label for="login-user">Tên đăng nhập</label><input type="text" id="login-user" autocomplete="username" required></div>
       <div class="field"><label for="login-pass">Mật khẩu</label><input type="password" id="login-pass" autocomplete="current-password" required></div>
@@ -411,7 +406,7 @@
 <!-- Cập nhật bản đồ chính từ DXF -->
 <dialog id="dlg-main">
   <div class="dlg">
-    <h3>Cập nhật 5 tuyến từ file DXF</h3>
+    <h3>Cập nhật dữ liệu tuyến</h3>
     <div class="body">
       <div class="field">
         <label for="main-file">1. Chọn file DXF bản vẽ tổng hợp, hoặc file bản đồ .geojson</label>
@@ -613,12 +608,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261221d"></script>
-<script src="js/api.js?v=20261221d"></script>
-<script src="js/vn2000.js?v=20261221d"></script>
-<script src="js/dxf-convert.js?v=20261221d"></script>
-<script src="js/xlsx-writer.js?v=20261221d"></script>
-<script src="js/thong-ke.js?v=20261221d"></script>
-<script src="js/app.js?v=20261221d"></script>
+<script src="js/cau-hinh.js?v=20261221e"></script>
+<script src="js/api.js?v=20261221e"></script>
+<script src="js/vn2000.js?v=20261221e"></script>
+<script src="js/dxf-convert.js?v=20261221e"></script>
+<script src="js/xlsx-writer.js?v=20261221e"></script>
+<script src="js/thong-ke.js?v=20261221e"></script>
+<script src="js/app.js?v=20261221e"></script>
 </body>
 </html>
