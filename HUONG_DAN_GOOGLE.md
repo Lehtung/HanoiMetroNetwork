@@ -1,5 +1,11 @@
 # Hướng dẫn bật nền ảnh Google và Street View trong trang
 
+> **Lưu ý quan trọng:** Việt Nam nằm trong danh sách lãnh thổ bị cấm của Google Maps Platform
+> (https://cloud.google.com/maps-platform/terms/maps-prohibited-territories). Tài khoản thanh toán đặt tại
+> Việt Nam không bật được Map Tiles API hay Maps Embed API, Google báo "Maps Platform unavailable in this region".
+> Vì vậy `GOOGLE_MAPS_KEY` trong `js/cau-hinh.js` để trống, và hai nền **Google vệ tinh** bị ẩn khỏi danh sách
+> nền bản đồ. Dùng nền **Ảnh vệ tinh** (Esri) thay thế. Phần dưới chỉ áp dụng nếu sau này Google bỏ hạn chế.
+
 Không cần khoá, trang vẫn dùng được Google theo cách sau:
 - Bấm vào một ga, chọn **🚶 Street View**, **🌏 Google Earth** hoặc **📍 Google Maps**: trang mở Google ở thẻ mới, tại đúng vị trí ga.
 - Bấm nút **🚶** ở góc trái bản đồ rồi bấm vào một điểm bất kỳ để mở Street View tại điểm đó.

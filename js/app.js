@@ -110,8 +110,7 @@
     if (def.google && googleQuota && googleQuota.khoa) {   // hết hạn mức miễn phí tháng này: không cho dùng
       showGoogleBlocked(); def = BASEMAPS.find(b => b.id === 'sat');
     }
-    if (def.google && !GOOGLE_KEY) {
-      toast('Nền Google cần khoá Google Maps Platform trong js/cau-hinh.js (xem HUONG_DAN_GOOGLE.md). Đang dùng ảnh vệ tinh Esri.', 6000);
+    if (def.google && !GOOGLE_KEY) {   // không có khoá (nền Google bị ẩn): lặng lẽ dùng ảnh vệ tinh Esri thay thế
       def = BASEMAPS.find(b => b.id === 'sat');
     }
     baseLayers.forEach(l => map.removeLayer(l)); baseLayers = [];
@@ -205,7 +204,7 @@
       const b = BASEMAPS.find(x => x.id === o.value);
       if (!b || !b.google) return;
       o.disabled = !!q.khoa;
-      o.textContent = b.name + (!GOOGLE_KEY ? ' (cần khoá Google)' : q.khoa ? ' (hết hạn mức tháng này)' : '');
+      o.textContent = b.name + (q.khoa ? ' (hết hạn mức tháng này)' : '');
     });
     updateQuotaLine();
     if (q.khoa && isGoogleBase(currentBaseId)) { showGoogleBlocked(); setBasemap('sat'); }
@@ -297,11 +296,13 @@
   }
   map.on('moveend', updateGoogleAttribution);
 
-  // Danh sách thả xuống các nền bản đồ
-  BASEMAPS.forEach(b => {
+  // Danh sách thả xuống các nền bản đồ.
+  // Nền Google chỉ hiện khi có khoá GOOGLE_MAPS_KEY. Tài khoản thanh toán đặt tại Việt Nam không dùng được
+  // Google Maps Platform (Việt Nam thuộc danh sách lãnh thổ bị cấm), nên mặc định khoá để trống và hai mục này bị ẩn.
+  BASEMAPS.filter(b => !b.google || GOOGLE_KEY).forEach(b => {
     const o = document.createElement('option');
     o.value = b.id;
-    o.textContent = b.name + (b.google && !GOOGLE_KEY ? ' (cần khoá Google)' : '');
+    o.textContent = b.name;
     $('base-select').appendChild(o);
   });
   $('base-select').onchange = () => setBasemap($('base-select').value);
