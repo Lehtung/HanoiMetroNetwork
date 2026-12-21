@@ -20,18 +20,27 @@
 /** Địa chỉ Ứng dụng web của máy chủ Metro Simulation (lấy từ js/khung/cau-hinh.js của Metro Simulation).
  *  Khi Metro Simulation đổi địa chỉ triển khai thì sửa dòng này rồi triển khai lại. */
 const METRO_API_URL = 'https://script.google.com/macros/s/AKfycbxYPn814r58wJ7-IlS0HBRNqX2u6V5KLAieK8jotSPCTHadPLnXLjJSjWuKmBEvSV2h/exec';
-const PHIEN_BAN = '2.2.0';
+const PHIEN_BAN = '2.3.0';
 const TAB_LOP = 'LopBanDo';
 const TAB_NHAT_KY = 'NhatKy';
 const TEN_THU_MUC = 'MRB_BanDo_DuLieu';
 const PHUT_NHO_PHIEN = 10;          // nhớ kết quả kiểm tra phiên 10 phút
 const CAP = { xem: 1, bien_tap: 2, quan_tri: 3 };
 
+/** HẠN MỨC ẢNH NỀN GOOGLE (Map Tiles API — 2D Map Tiles).
+ *  Google cho miễn phí 100.000 ô ảnh (tile) mỗi tháng; hạn mức đặt lại 0 giờ ngày 1 hằng tháng theo giờ Thái Bình Dương (Mỹ).
+ *  Trang bản đồ đếm số ô ảnh Google đã tải và gửi về đây; khi tổng trong tháng đạt NGUONG_KHOA_GOOGLE × HAN_MUC_GOOGLE
+ *  thì mọi người dùng bị chặn nền Google đến hết tháng (chuyển sang nền khác).
+ *  Số đếm là ước tính phía trình duyệt: nên đặt thêm giới hạn theo ngày trong Google Cloud Console (xem HUONG_DAN_GOOGLE.md). */
+const HAN_MUC_GOOGLE = 100000;
+const NGUONG_CANH_BAO_GOOGLE = 0.8;   // từ 80%: cảnh báo
+const NGUONG_KHOA_GOOGLE = 0.95;      // từ 95%: chặn (chừa 5% cho số đếm chưa kịp gửi về)
+
 const COT_LOP = ['id', 'loai', 'ten', 'mau', 'file_id', 'kich_thuoc_kb', 'nguoi_tai', 'thoi_gian', 'trang_thai', 'ghi_chu'];
 const COT_NK = ['thoi_gian', 'ten', 'hanh_dong', 'chi_tiet'];
 
 /** Quyền tối thiểu cho từng hành động (0 = không cần đăng nhập). */
-const QUYEN = { ds_lop: 1, tai_lop: 1, toi: 1, giai_link: 1, tai_len: 2, xoa_lop: 2, ds_phien_ban: 3, dung_phien_ban: 3, nhat_ky_ban_do: 3 };
+const QUYEN = { ds_lop: 1, tai_lop: 1, toi: 1, giai_link: 1, google_dem: 1, google_trang_thai: 1, google_mo_lai: 3, tai_len: 2, xoa_lop: 2, ds_phien_ban: 3, dung_phien_ban: 3, nhat_ky_ban_do: 3 };
 
 // ============================ MENU TRONG GOOGLE SHEET ============================
 
@@ -110,7 +119,53 @@ function xuLy_(hd, yc, nd) {
     case 'dung_phien_ban': return dungPhienBan_(nd, yc.id);
     case 'nhat_ky_ban_do': return nhatKy_(yc.so_dong);
     case 'giai_link': return giaiLinkRutGon_(yc.url);
+    case 'google_dem': return demGoogle_(nd, yc.so);
+    case 'google_trang_thai': return trangThaiGoogle_();
+    case 'google_mo_lai': return moLaiGoogle_(nd, yc.them);
   }
+}
+
+// ============================ HẠN MỨC ẢNH NỀN GOOGLE ============================
+
+/** Tháng tính hạn mức theo giờ Thái Bình Dương (Google đặt lại hạn mức miễn phí theo giờ này), dạng "2026-12". */
+function thangGoogle_() { return Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM'); }
+
+/** Trạng thái hạn mức tháng này: số đã dùng, hạn mức, cảnh báo, chặn. */
+function trangThaiGoogle_() {
+  const p = PropertiesService.getScriptProperties(), thang = thangGoogle_();
+  const daDung = Number(p.getProperty('GOOGLE_DEM_' + thang) || 0);
+  const them = Number(p.getProperty('GOOGLE_THEM_' + thang) || 0);    // hạn mức quản trị viên cho thêm trong tháng (nếu có)
+  const hanMuc = HAN_MUC_GOOGLE + them;
+  return { thang: thang, da_dung: daDung, han_muc: hanMuc, mien_phi: HAN_MUC_GOOGLE,
+    canh_bao: daDung >= hanMuc * NGUONG_CANH_BAO_GOOGLE, khoa: daDung >= hanMuc * NGUONG_KHOA_GOOGLE,
+    nguong_khoa: Math.floor(hanMuc * NGUONG_KHOA_GOOGLE) };
+}
+
+/** Cộng số ô ảnh Google một trình duyệt vừa tải (gửi theo đợt). */
+function demGoogle_(nd, so) {
+  so = Math.floor(Number(so) || 0);
+  if (so < 0 || so > 20000) throw loi_('DU_LIEU', 'Số ô ảnh không hợp lệ.');
+  if (so > 0) {
+    const lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try {
+      const p = PropertiesService.getScriptProperties(), k = 'GOOGLE_DEM_' + thangGoogle_();
+      const truoc = trangThaiGoogle_();
+      p.setProperty(k, String(Number(p.getProperty(k) || 0) + so));
+      const sau = trangThaiGoogle_();
+      if (!truoc.khoa && sau.khoa) ghiNhatKy_(nd.ten, 'google_khoa', 'Nền Google bị chặn: đã dùng ' + sau.da_dung + '/' + sau.han_muc + ' ô ảnh tháng ' + sau.thang);
+    } finally { lock.releaseLock(); }
+  }
+  return trangThaiGoogle_();
+}
+
+/** Quản trị viên mở lại nền Google trong tháng: cho thêm "them" ô ảnh (chấp nhận trả phí phần vượt). */
+function moLaiGoogle_(nd, them) {
+  them = Math.floor(Number(them) || 0);
+  if (them < 0 || them > 1000000) throw loi_('DU_LIEU', 'Số ô ảnh cho thêm không hợp lệ.');
+  const p = PropertiesService.getScriptProperties(), thang = thangGoogle_();
+  p.setProperty('GOOGLE_THEM_' + thang, String(them));
+  ghiNhatKy_(nd.ten, 'google_mo_lai', 'Hạn mức nền Google tháng ' + thang + ': cho thêm ' + them + ' ô ảnh');
+  return trangThaiGoogle_();
 }
 
 /**

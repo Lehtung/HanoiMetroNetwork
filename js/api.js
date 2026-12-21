@@ -20,7 +20,7 @@
   function datToken(t) { try { if (t) sessionStorage.setItem(KHOA, t); else sessionStorage.removeItem(KHOA); } catch (e) { /* bỏ qua */ } }
   const nghi = (ms) => new Promise(r => setTimeout(r, ms));
 
-  const CHI_DOC = { ds_lop: 1, tai_lop: 1, giai_link: 1, dang_nhap: 1, toi: 1, ds_nguoi_dung: 1, nhat_ky: 1, nhat_ky_ban_do: 1, ds_phien_ban: 1, dang_xuat: 1 };
+  const CHI_DOC = { ds_lop: 1, tai_lop: 1, giai_link: 1, google_trang_thai: 1, dang_nhap: 1, toi: 1, ds_nguoi_dung: 1, nhat_ky: 1, nhat_ky_ban_do: 1, ds_phien_ban: 1, dang_xuat: 1 };
   /** Hành động gửi tới máy chủ tài khoản (Metro Simulation); còn lại gửi máy chủ kho bản đồ. */
   const TAI_KHOAN = { dang_nhap: 1, doi_mat_khau: 1, dang_xuat: 1, ds_nguoi_dung: 1, tao_nguoi_dung: 1, dat_lai_mat_khau: 1, cap_nhat_nguoi_dung: 1, nhat_ky: 1 };
   const CHO = [600, 1500, 3000, 6000];

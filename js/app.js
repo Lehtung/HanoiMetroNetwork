@@ -107,6 +107,9 @@
 
   function setBasemap(id) {
     let def = BASEMAPS.find(b => b.id === id) || BASEMAPS[1];
+    if (def.google && googleQuota && googleQuota.khoa) {   // hết hạn mức miễn phí tháng này: không cho dùng
+      showGoogleBlocked(); def = BASEMAPS.find(b => b.id === 'sat');
+    }
     if (def.google && !GOOGLE_KEY) {
       toast('Nền Google cần khoá Google Maps Platform trong js/cau-hinh.js (xem HUONG_DAN_GOOGLE.md). Đang dùng ảnh vệ tinh Esri.', 6000);
       def = BASEMAPS.find(b => b.id === 'sat');
@@ -128,6 +131,7 @@
     $('base-select').value = def.id;
     currentBaseId = def.id;
     saveState('base', def.id);
+    updateQuotaLine();
   }
   // ---------- Nền Google (Map Tiles API) ----------
   // Phiên (session) Google cấp có hạn ~2 tuần: lưu lại trên máy để không tạo phiên mới mỗi lần mở trang.
@@ -150,16 +154,126 @@
       if (currentBaseId !== def.id) return;   // người dùng đã chọn nền khác trong lúc chờ
       googleSessionNow = session;
       const url = 'https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=' + encodeURIComponent(session) + '&key=' + encodeURIComponent(GOOGLE_KEY);
+      // Kiểm tra hạn mức trước khi tải ảnh (máy chủ kho bản đồ đếm chung cho mọi người dùng)
+      await refreshGoogleQuota(false);
+      if (googleQuota && googleQuota.khoa) { setBasemap('sat'); return; }
+      if (currentBaseId !== def.id) return;
       const layer = L.tileLayer(url, { maxZoom: 21, maxNativeZoom: 20, attribution: '' }).addTo(map);
+      layer.on('tileload', () => { googlePending++; googleErrors = 0; });
+      layer.on('tileerror', () => {
+        // Nhiều ô liên tiếp bị từ chối: thường là đã chạm giới hạn theo ngày đặt trong Google Cloud, hoặc khoá lỗi
+        if (++googleErrors >= 12 && currentBaseId === def.id) {
+          googleErrors = 0;
+          showGoogleBlocked('Google đang từ chối cấp ảnh nền (có thể đã chạm giới hạn đặt trong Google Cloud, hoặc khoá Google bị lỗi).');
+          setBasemap('sat');
+        }
+      });
       layer.bringToBack();
       baseLayers.push(layer);
       $('google-logo').hidden = false;
       updateGoogleAttribution();
     } catch (e) {
-      toast('Không lấy được ảnh Google: ' + e.message + '. Kiểm tra khoá và đã bật Map Tiles API.', 8000);
       saveState('gsess-' + def.id, null);
+      if (/quota|limit|exceed|429/i.test(e.message)) {   // Google báo vượt hạn ngạch
+        showGoogleBlocked('Google báo đã vượt hạn ngạch: ' + e.message);
+        if (currentBaseId === def.id) setBasemap('sat');
+      } else toast('Không lấy được ảnh Google: ' + e.message + '. Kiểm tra khoá và đã bật Map Tiles API.', 8000);
     }
   }
+
+  // ---------- Hạn mức miễn phí ảnh nền Google ----------
+  // Google miễn phí 100.000 ô ảnh 2D mỗi tháng (đặt lại 0 giờ ngày 1 theo giờ Thái Bình Dương).
+  // Trang đếm số ô ảnh Google đã tải, gửi về máy chủ kho bản đồ theo đợt 20 giây; máy chủ cộng chung cho mọi
+  // người dùng. Gần hết (95%): chặn nền Google, bắt chuyển nền khác đến hết tháng. Quản trị viên có thể mở lại.
+  let googleQuota = null, googleQuotaAt = 0, googlePending = 0, googleErrors = 0, googleWarned = false;
+  const GOOGLE_FLUSH_MS = 20000;
+  const isGoogleBase = (id) => !!(BASEMAPS.find(b => b.id === id) || {}).google;
+
+  /** Hỏi máy chủ trạng thái hạn mức (nhớ 2 phút). */
+  async function refreshGoogleQuota(force) {
+    if (!GOOGLE_KEY || !HAS_API || !API.token()) return googleQuota;
+    if (!force && googleQuota && Date.now() - googleQuotaAt < 120000) return googleQuota;
+    try { applyGoogleQuota(await API.goi('google_trang_thai', null, { soLan: 1, choMs: 20000 })); }
+    catch (e) { /* máy chủ chưa cập nhật bản 2.3.0 hoặc lỗi mạng: không chặn, chỉ không đếm được */ }
+    return googleQuota;
+  }
+  /** Nhận trạng thái từ máy chủ: cập nhật dòng hạn mức, danh sách nền, cảnh báo, chặn. */
+  function applyGoogleQuota(q) {
+    if (!q || q.han_muc == null) return;
+    googleQuota = q; googleQuotaAt = Date.now();
+    [...$('base-select').options].forEach(o => {
+      const b = BASEMAPS.find(x => x.id === o.value);
+      if (!b || !b.google) return;
+      o.disabled = !!q.khoa;
+      o.textContent = b.name + (!GOOGLE_KEY ? ' (cần khoá Google)' : q.khoa ? ' (hết hạn mức tháng này)' : '');
+    });
+    updateQuotaLine();
+    if (q.khoa && isGoogleBase(currentBaseId)) { showGoogleBlocked(); setBasemap('sat'); }
+    else if (q.canh_bao && !googleWarned && isGoogleBase(currentBaseId)) {
+      googleWarned = true;
+      toast(`Ảnh nền Google đã dùng ${Math.round(q.da_dung / q.han_muc * 100)}% hạn mức miễn phí tháng này. Khi đạt ${Math.round(q.nguong_khoa / q.han_muc * 100)}% nền Google sẽ bị chặn đến hết tháng.`, 10000);
+    }
+  }
+  function updateQuotaLine() {
+    const el = $('gquota-line'), q = googleQuota;
+    if (!el) return;
+    if (!GOOGLE_KEY || !q) { el.hidden = true; return; }
+    el.hidden = false;
+    const pct = Math.min(100, Math.round(q.da_dung / q.han_muc * 100));
+    el.innerHTML = `Ảnh nền Google tháng ${esc(q.thang.split('-').reverse().join('/'))}: <b>${q.da_dung.toLocaleString('vi-VN')}</b> / ${q.han_muc.toLocaleString('vi-VN')} ô (${pct}%)` +
+      (q.khoa ? ' — <b style="color:var(--danger)">đã chặn đến hết tháng</b>' : q.canh_bao ? ' — <b style="color:#a15c00">sắp hết</b>' : '');
+  }
+  /** Gửi số ô ảnh Google đã tải về máy chủ (cộng dồn chung). */
+  async function flushGoogleCount() {
+    if (!googlePending || !HAS_API || !API.token()) return;
+    const n = googlePending; googlePending = 0;
+    try { applyGoogleQuota(await API.goi('google_dem', { so: n }, { choMs: 20000 })); }
+    catch (e) { if (e.ma !== 'DU_LIEU' && e.ma !== 'QUYEN') googlePending += n; }   // lỗi mạng: gửi lại lần sau
+  }
+  setInterval(() => {
+    // Có ô mới: gửi về máy chủ; không có mà đang dùng nền Google: hỏi lại trạng thái mỗi phút (người khác có thể đã dùng hết)
+    if (googlePending) flushGoogleCount();
+    else if (isGoogleBase(currentBaseId) && Date.now() - googleQuotaAt > 60000) refreshGoogleQuota(true);
+  }, GOOGLE_FLUSH_MS);
+  // Đóng / ẩn trang: gửi nốt số còn lại (sendBeacon vẫn gửi được khi trang đang đóng)
+  const beaconGoogleCount = () => {
+    if (!googlePending || !HAS_API || !API.token() || !navigator.sendBeacon) return;
+    const body = JSON.stringify({ hd: 'google_dem', token: API.token(), so: googlePending, _n: Date.now().toString(36) });
+    if (navigator.sendBeacon((window.CAU_HINH_WEB || {}).API_URL, new Blob([body], { type: 'text/plain' }))) googlePending = 0;
+  };
+  window.addEventListener('pagehide', beaconGoogleCount);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') beaconGoogleCount();
+    else if (isGoogleBase(currentBaseId)) refreshGoogleQuota(true);   // quay lại trang: cập nhật trạng thái hạn mức
+  });
+
+  /** Hộp chặn: hết hạn mức miễn phí, bắt buộc chọn nền khác (không đóng được bằng Esc). */
+  function showGoogleBlocked(reason) {
+    if ($('dlg-gquota').open) return;
+    const q = googleQuota;
+    const [y, m] = (q ? q.thang : new Date().toISOString().slice(0, 7)).split('-').map(Number);
+    const next = m === 12 ? `1/1/${y + 1}` : `1/${m + 1}/${y}`;
+    $('gq-msg').innerHTML = (reason ? esc(reason) + '<br><br>' : '') +
+      (q ? `Tháng này đã dùng <b>${q.da_dung.toLocaleString('vi-VN')}</b> ô ảnh nền Google, hạn mức <b>${q.han_muc.toLocaleString('vi-VN')}</b> ô ` +
+        `(Google miễn phí ${q.mien_phi.toLocaleString('vi-VN')} ô/tháng). ` : '') +
+      `Để không phát sinh chi phí, nền Google tạm khoá đến hết tháng; mở lại tự động khoảng 15 giờ ngày ${next} (giờ Việt Nam). Hãy chọn nền bản đồ khác.`;
+    $('gq-base').innerHTML = BASEMAPS.filter(b => !b.google && !b.custom).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+    $('gq-base').value = 'sat';
+    $('gq-admin').hidden = !coQuyen('quan_tri');
+    $('gq-more').value = q ? Math.max(0, q.han_muc - q.mien_phi) : 0;
+    $('gq-err').textContent = '';
+    $('dlg-gquota').showModal();
+  }
+  $('dlg-gquota').addEventListener('cancel', (e) => e.preventDefault());
+  $('gq-apply').onclick = () => { $('dlg-gquota').close(); setBasemap($('gq-base').value); toast('Đã chuyển sang nền ' + $('gq-base').selectedOptions[0].textContent + '.', 4000); };
+  $('gq-reopen').onclick = async () => {
+    $('gq-err').textContent = 'Đang mở lại…';
+    try {
+      applyGoogleQuota(await API.goi('google_mo_lai', { them: Math.max(0, Number($('gq-more').value) || 0) }));
+      if (googleQuota.khoa) { $('gq-err').textContent = 'Vẫn vượt ngưỡng: hãy cho thêm nhiều hơn.'; return; }
+      $('dlg-gquota').close(); toast('Đã mở lại nền Google cho tháng này (phần vượt miễn phí sẽ bị Google tính phí).', 8000);
+    } catch (e) { $('gq-err').textContent = 'Không mở lại được: ' + e.message; }
+  };
   // Chú thích bản quyền ảnh Google thay đổi theo vùng đang xem (bắt buộc theo điều khoản Map Tiles API)
   let gAttrText = null, gAttrTimer = null;
   function setGoogleAttribution(text) {
@@ -2097,7 +2211,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221h', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221i', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
@@ -2312,6 +2426,7 @@
     $('gate-msg').textContent = 'Đang tải bản đồ từ máy chủ…'; $('gate-login').hidden = true;
     document.body.classList.remove('gated'); $('gate').classList.add('hide');
     if (map.invalidateSize) map.invalidateSize();
+    if (isGoogleBase(loadState('base', 'light'))) await refreshGoogleQuota(true); else refreshGoogleQuota(true);
     setBasemap(loadState('base', 'light'));
     renderMain(EMPTY_MAIN);
     setSourceInfo(null);

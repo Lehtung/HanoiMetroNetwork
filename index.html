@@ -327,6 +327,7 @@
       <div class="section">
         <h2>Nền bản đồ</h2>
         <select id="base-select" title="Chọn nền bản đồ"></select>
+        <div class="hint" id="gquota-line" hidden></div>
         <div class="custom-base" id="custom-base">
           <input type="text" id="custom-url" placeholder="https://…/{z}/{x}/{y}.png">
           <button class="btn small" id="custom-apply">Áp dụng</button>
@@ -517,6 +518,31 @@
 </dialog>
 
 <!-- Thêm lớp phụ -->
+<dialog id="dlg-gquota">
+  <div class="dlg">
+    <h3>⚠ Đã hết hạn mức miễn phí ảnh nền Google</h3>
+    <div class="body">
+      <p id="gq-msg" style="margin-top:0"></p>
+      <div class="field">
+        <label for="gq-base">Chọn nền bản đồ khác</label>
+        <select id="gq-base"></select>
+      </div>
+      <div id="gq-admin" hidden>
+        <div class="field">
+          <label for="gq-more">Quản trị: cho dùng thêm trong tháng này (ô ảnh, có trả phí phần vượt miễn phí)</label>
+          <div class="search-row"><input type="number" id="gq-more" min="0" step="10000" value="0">
+            <button type="button" class="btn" id="gq-reopen">Mở lại nền Google</button></div>
+          <div class="hint">Giá Google khoảng 0,6 USD cho 1.000 ô ảnh vượt hạn mức miễn phí. Đặt 0 để quay về chỉ dùng miễn phí.</div>
+        </div>
+      </div>
+      <div class="err" id="gq-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn primary" id="gq-apply">Chuyển sang nền đã chọn</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlg-report">
   <div class="dlg">
     <h3>Báo cáo thống kê ga toàn mạng lưới</h3>
@@ -669,12 +695,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261221h"></script>
-<script src="js/api.js?v=20261221h"></script>
-<script src="js/vn2000.js?v=20261221h"></script>
-<script src="js/dxf-convert.js?v=20261221h"></script>
-<script src="js/xlsx-writer.js?v=20261221h"></script>
-<script src="js/thong-ke.js?v=20261221h"></script>
-<script src="js/app.js?v=20261221h"></script>
+<script src="js/cau-hinh.js?v=20261221i"></script>
+<script src="js/api.js?v=20261221i"></script>
+<script src="js/vn2000.js?v=20261221i"></script>
+<script src="js/dxf-convert.js?v=20261221i"></script>
+<script src="js/xlsx-writer.js?v=20261221i"></script>
+<script src="js/thong-ke.js?v=20261221i"></script>
+<script src="js/app.js?v=20261221i"></script>
 </body>
 </html>

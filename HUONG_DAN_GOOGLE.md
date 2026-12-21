@@ -57,7 +57,25 @@ Vào **https://console.cloud.google.com/billing/budgets** → **Tạo ngân sác
 - Số tiền: ví dụ `5 USD`.
 - Mức cảnh báo: 50 %, 90 %, 100 %, gửi email cho người quản lý.
 
-Muốn chặn hẳn việc vượt mức miễn phí: vào **APIs & Services → Map Tiles API → Quotas**, hạ hạn mức "requests per day" xuống, ví dụ 3.000.
+## Bước 6. Hai lớp chặn để không vượt mức miễn phí
+
+**Lớp 1 — phần mềm tự đếm và chặn (đã có sẵn):**
+- Trang đếm số ô ảnh Google mỗi người tải, gửi về máy chủ kho bản đồ 20 giây một lần; máy chủ cộng chung cho mọi người
+  theo tháng (tháng tính theo giờ Thái Bình Dương như Google, đặt lại khoảng 15 giờ ngày 1 theo giờ Việt Nam).
+- Mục **Nền bản đồ** hiện dòng "Ảnh nền Google tháng …: đã dùng / hạn mức".
+- Đạt **80 %** (80.000 ô): cảnh báo. Đạt **95 %** (95.000 ô): mọi người bị chặn nền Google đến hết tháng, trang hiện hộp
+  thông báo và bắt chọn nền khác; hai nền Google trong danh sách bị khoá.
+- Tài khoản Quản trị thấy thêm ô "cho dùng thêm" trong hộp thông báo để mở lại khi cần (phần vượt miễn phí sẽ bị tính phí).
+- Cần máy chủ kho bản đồ **bản 2.3.0** trở lên: chép lại `apps-script/Code.gs` vào Apps Script → **Triển khai** →
+  **Quản lý các tác vụ triển khai** → bút chì → **Phiên bản mới** → **Triển khai**.
+- Ngưỡng sửa ở đầu `apps-script/Code.gs`: `HAN_MUC_GOOGLE`, `NGUONG_CANH_BAO_GOOGLE`, `NGUONG_KHOA_GOOGLE`.
+
+**Lớp 2 — giới hạn cứng trong Google Cloud (nên làm, vì số đếm của trang chỉ là ước tính):**
+1. Vào **https://console.cloud.google.com/google/maps-apis/quotas**, chọn dự án `MRB Ban do 5 tuyen`.
+2. Ô chọn API ở trên: chọn **Map Tiles API**.
+3. Tìm dòng hạn mức theo ngày của 2D Map Tiles (dạng "… requests per day"), đánh dấu ô bên trái, bấm **Sửa** (Edit).
+4. Nhập **3200** (≈ 100.000 ô / 31 ngày) → **Gửi** (Submit request).
+Khi chạm giới hạn này Google từ chối cấp ảnh; trang nhận ra và tự chuyển sang nền khác kèm thông báo.
 
 ---
 
