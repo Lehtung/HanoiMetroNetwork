@@ -22,7 +22,7 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật d�
   **Bấm chuột phải** lên bản đồ để xem thông tin một điểm bất kỳ.
 - **Dán link Google Maps** vào ô tìm (link đầy đủ hoặc link chia sẻ rút gọn `maps.app.goo.gl/…`; link rút gọn do máy chủ
   kho bản đồ từ bản 2.2.0 mở hộ) → ghim đúng vị trí địa điểm. Ô tìm cũng nhận độ-phút-giây `21°01'42.6"N 105°51'15.1"E`.
-- **📊 Báo cáo thống kê ga toàn mạng lưới (Excel)** (mục Báo cáo): số ga, ga trung chuyển, khoảng cách ga trung bình /
+- **Xuất thông tin ga** (nút dưới "Xuất file KML"): báo cáo thống kê ga toàn mạng lưới ra Excel: số ga, ga trung chuyển, khoảng cách ga trung bình /
   lớn nhất / nhỏ nhất từng tuyến và toàn mạng (đo dọc tim tuyến), kèm các trang Khoảng cách ga, Ga trung chuyển, Danh sách ga;
   tiếng Việt hoặc tiếng Anh; file .xlsx tạo ngay trên trình duyệt (js/xlsx-writer.js), bảng tổng hợp dùng công thức Excel.
 - **Depot** (bật/tắt ở mục Hiển thị): 12 depot và các đường vào depot theo 5 file HTML so sánh hướng tuyến, tô màu theo

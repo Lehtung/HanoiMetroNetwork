@@ -214,14 +214,6 @@
       const ar = L.DomUtil.create('a', 'map-btn', box);
       ar.href = '#'; ar.title = 'Đo diện tích'; ar.textContent = '⬠'; ar.id = 'btn-area';
       L.DomEvent.on(ar, 'click', (e) => { L.DomEvent.preventDefault(e); ar.blur(); setMeasureMode(measureMode === 'area' ? null : 'area'); });
-      // Báo cáo thống kê ga toàn mạng lưới (xuất Excel): chỉ có biểu tượng, chú thích khi rê chuột
-      const rp = L.DomUtil.create('a', 'map-btn', box);
-      rp.href = '#'; rp.title = 'Báo cáo thống kê ga toàn mạng lưới (xuất file Excel)'; rp.id = 'btn-report';
-      rp.setAttribute('aria-label', rp.title);
-      rp.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" style="vertical-align:middle" aria-hidden="true">' +
-        '<rect x="3" y="3" width="18" height="18" rx="3" fill="#1D6F42"/>' +
-        '<path d="M8 7.5l3 4.5-3 4.5h2.3l1.8-2.9 1.8 2.9H16l-3-4.5 3-4.5h-2.3l-1.6 2.7-1.7-2.7z" fill="#fff"/></svg>';
-      L.DomEvent.on(rp, 'click', (e) => { L.DomEvent.preventDefault(e); rp.blur(); openReport(); });
       const sv = L.DomUtil.create('a', 'map-btn', box);
       sv.href = '#'; sv.title = 'Xem Street View: bấm nút này rồi bấm vào một điểm trên bản đồ'; sv.textContent = '🚶'; sv.id = 'btn-sv';
       L.DomEvent.disableClickPropagation(box);
@@ -1974,6 +1966,7 @@
         `<div class="hint">${n.transferPoints} điểm trung chuyển · ${n.n} khoảng cách ga · ${n.routeKm.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} km tuyến.</div>`;
     } catch (e) { $('rp-preview').innerHTML = ''; $('rp-err').textContent = 'Không tính được: ' + e.message; }
   }
+  $('btn-report').onclick = () => openReport();
   function openReport() {
     $('rp-err').textContent = ''; $('rp-lang').value = loadState('rp-lang', 'vi');
     showReportPreview(); $('dlg-report').showModal();
@@ -2104,7 +2097,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221g', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221h', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn
