@@ -11,5 +11,12 @@ window.CAU_HINH_WEB = {
   API_URL: 'https://script.google.com/macros/s/AKfycbxrScG9PVyYGXb1-psegvYLoN-PThCqUGJTDVhiFWFhaJEsNuVqygReOCGWUc_xMDNk/exec',
   API_TAI_KHOAN: 'https://script.google.com/macros/s/AKfycbxYPn814r58wJ7-IlS0HBRNqX2u6V5KLAieK8jotSPCTHadPLnXLjJSjWuKmBEvSV2h/exec',
   GOOGLE_MAPS_KEY: '',
-  THOI_GIAN_CHO_MS: 90000   // chờ máy chủ tối đa 90 giây
+  THOI_GIAN_CHO_MS: 90000,  // chờ máy chủ tối đa 90 giây
+  // Nhận diện MRB: logo đặt ở img/logo-mrb.png (PNG hoặc SVG nền trong); màu chủ đạo theo bộ nhận diện của Ban.
+  LOGO_URL: 'img/logo-mrb.png',
+  THEME: {
+    primary: '#0B3A6E',   // xanh đậm: thanh tiêu đề, nút chính
+    accent: '#1565C0',    // xanh nhạt hơn: liên kết, ô đánh dấu
+    highlight: '#D71920'  // đỏ: điểm nhấn (đường kẻ dưới thanh tiêu đề)
+  }
 };

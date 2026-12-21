@@ -1000,19 +1000,76 @@
     buildOverlayList();
   }
 
+  // ---------- Nhận diện MRB: màu và logo (khai báo trong js/cau-hinh.js) ----------
+  (function applyBranding() {
+    const th = (window.CAU_HINH_WEB || {}).THEME || {};
+    const root = document.documentElement.style;
+    if (th.primary) { root.setProperty('--brand', th.primary); root.setProperty('--brand-2', th.primary2 || shadeColor(th.primary, 18)); }
+    if (th.accent) root.setProperty('--accent', th.accent);
+    if (th.highlight) root.setProperty('--highlight', th.highlight);
+    const logo = (window.CAU_HINH_WEB || {}).LOGO_URL;
+    // Có file logo thì hiện logo; không có (hoặc lỗi) thì giữ chữ "MRB"
+    document.querySelectorAll('.mrb-logo').forEach(img => {
+      if (!logo) return;
+      img.onload = () => { img.hidden = false; if (img.nextElementSibling) img.nextElementSibling.hidden = true; };
+      img.onerror = () => { img.hidden = true; };
+      img.src = logo;
+    });
+    if (logo) { const fav = document.createElement('link'); fav.rel = 'icon'; fav.href = logo; document.head.appendChild(fav); }
+  })();
+  /** Làm sáng (pct > 0) hoặc tối (pct < 0) một màu #RRGGBB. */
+  function shadeColor(hex, pct) {
+    const n = parseInt(hex.replace('#', ''), 16), f = (c) => Math.max(0, Math.min(255, Math.round(c + (pct / 100) * 255)));
+    return '#' + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  // ---------- Hình đại diện và menu tài khoản ----------
+  /** Chữ viết tắt trên hình đại diện: chữ đầu của họ và của tên, vd "Lê Hoàng Tùng" → "LT". */
+  function initialsOf(u) {
+    const words = String(u.ho_ten || u.ten || '?').trim().split(/\s+/);
+    const first = words[0][0] || '?', last = words.length > 1 ? words[words.length - 1][0] : '';
+    return (first + last).toUpperCase();
+  }
+  function closeUserMenu() { $('user-dropdown').hidden = true; $('avatar-btn').setAttribute('aria-expanded', 'false'); }
+  function buildUserMenu() {
+    const items = [
+      { ico: '🔑', text: 'Đổi mật khẩu', run: () => openPassword(false) },
+      coQuyen('quan_tri') ? { ico: '⚙️', text: 'Quản trị hệ thống', sub: 'Tài khoản, phân quyền, nhật ký', run: () => $('btn-admin').click() } : null,
+      { ico: '🚪', text: 'Đăng xuất', danger: true, run: async () => { goi('dang_xuat').catch(() => {}); setUser(null); toast('Đã đăng xuất.'); } }
+    ].filter(Boolean);
+    const dd = $('user-dropdown');
+    dd.innerHTML = `<div class="dd-head"><div class="dd-name">${esc(user.ho_ten || user.ten)}</div>` +
+      `<div class="dd-role">${esc(user.ten)} · ${esc(VAI_TRO[user.vai_tro] || user.vai_tro)}</div></div>`;
+    items.forEach(it => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'dd-item' + (it.danger ? ' danger' : ''); b.setAttribute('role', 'menuitem');
+      b.innerHTML = `<span class="dd-ico">${it.ico}</span><span>${esc(it.text)}${it.sub ? `<br><span class="sub">${esc(it.sub)}</span>` : ''}</span>`;
+      b.onclick = () => { closeUserMenu(); it.run(); };
+      dd.appendChild(b);
+    });
+  }
+  $('avatar-btn').onclick = (e) => {
+    e.stopPropagation();
+    const open = $('user-dropdown').hidden;
+    if (open) buildUserMenu();
+    $('user-dropdown').hidden = !open; $('avatar-btn').setAttribute('aria-expanded', String(open));
+  };
+  document.addEventListener('click', (e) => { if (!$('user-dropdown').hidden && !e.target.closest('#user-menu')) closeUserMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('user-dropdown').hidden) closeUserMenu(); });
+
   function renderUserbar() {
     const bar = $('userbar');
     const logged = !!user && !mustChange;
     $('manage-section').hidden = !(logged && coQuyen('bien_tap'));
     $('btn-versions').hidden = !(logged && coQuyen('quan_tri'));
-    $('btn-admin').hidden = !(logged && coQuyen('quan_tri'));
+    $('btn-admin').hidden = true;   // mở từ menu hình đại diện
+    $('user-menu').hidden = !user;
+    closeUserMenu();
     if (!HAS_API) { bar.innerHTML = '<span class="sub">Chế độ chỉ xem (chưa cấu hình máy chủ)</span>'; return; }
     if (user) {
-      bar.innerHTML = `<span class="who">👤 <b>${esc(user.ho_ten || user.ten)}</b> <span class="sub">(${esc(VAI_TRO[user.vai_tro] || user.vai_tro)})</span></span>
-        <button class="btn small" id="btn-chpw">Đổi mật khẩu</button><button class="btn small" id="btn-logout">Đăng xuất</button>` +
-        (coQuyen('bien_tap') ? '' : '<span class="sub">Tài khoản "chỉ xem": không tải bản đồ lên được.</span>');
-      $('btn-logout').onclick = async () => { goi('dang_xuat').catch(() => {}); setUser(null); toast('Đã đăng xuất.'); };
-      $('btn-chpw').onclick = () => openPassword(false);
+      $('avatar-btn').textContent = initialsOf(user);
+      $('avatar-btn').title = (user.ho_ten || user.ten) + ' (' + (VAI_TRO[user.vai_tro] || user.vai_tro) + ') — bấm để mở menu';
+      bar.innerHTML = coQuyen('bien_tap') ? '' : '<span class="sub">Tài khoản "chỉ xem": không tải bản đồ lên được.</span>';
     } else {
       bar.innerHTML = '<span class="who sub">Đăng nhập bằng tài khoản Metro Simulation để tải bản đồ lên</span><button class="btn small primary" id="btn-login">Đăng nhập</button>';
       $('btn-login').onclick = () => { $('login-err').textContent = ''; $('dlg-login').showModal(); $('login-user').focus(); };
@@ -2040,7 +2097,7 @@
   //  Ranh giới 'hs' nằm ngay trong bản đồ chính trên máy chủ (đối tượng kind = 'ward' và 'city_boundary'),
   //  không để trên GitHub.
   const WARD_SOURCES = {
-    ref: { file: 'data/wards.js?v=20261221e', global: 'HANOI_WARDS' }
+    ref: { file: 'data/wards.js?v=20261221f', global: 'HANOI_WARDS' }
   };
   const WARD_NAME_MIN_ZOOM = 12;
   const wardLayers = {};      // lớp đa giác theo nguồn

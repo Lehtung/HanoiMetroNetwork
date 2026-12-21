@@ -3,6 +3,11 @@
 Bản đồ web tương tác thể hiện hướng tuyến và nhà ga của **Tuyến 1, 2, 8, 10, 14**.
 Xem tại: **https://lehtung.github.io/HanoiMetroNetwork/**
 
+## Nhận diện MRB
+
+Logo: tải file **img/logo-mrb.png** lên kho (xem img/README.md). Màu chủ đạo: js/cau-hinh.js, mục THEME.
+Hình đại diện người dùng (góc phải thanh tiêu đề) mở menu: Đổi mật khẩu, Quản trị hệ thống (tài khoản Quản trị), Đăng xuất.
+
 ## Tính năng
 
 **Phải đăng nhập mới xem được bản đồ.** Mở trang chỉ thấy hộp đăng nhập (tài khoản Metro Simulation, mọi vai trò);
