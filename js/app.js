@@ -834,19 +834,77 @@
     });
   }
 
+  /**
+   * Chia các nét mặt bằng depot thành từng khu theo vị trí: hai nét có khung bao cách nhau dưới 300 m là cùng một khu.
+   * @returns {Map} chỉ số đối tượng trong data.features → mã khu
+   */
+  function clusterDepotPlans(data) {
+    const items = [];
+    (data.features || []).forEach((f, fi) => {
+      const p = f.properties || {};
+      if (p.kind !== 'depot_plan' || !f.geometry) return;
+      const flat = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates;
+      let s = 90, n = -90, w = 180, e = -180;
+      flat.forEach(q => { s = Math.min(s, q[1]); n = Math.max(n, q[1]); w = Math.min(w, q[0]); e = Math.max(e, q[0]); });
+      items.push({ fi, s, n, w, e });
+    });
+    const parent = items.map((_, i) => i);
+    const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+    // Lưới ô 0,003° (khoảng 300 m): chỉ so các nét ở cùng ô hoặc ô kề
+    const CELL = 0.003, GAP_LAT = 0.0027, GAP_LNG = 0.0029;   // 300 m theo vĩ độ / kinh độ ở Hà Nội
+    const cells = new Map();
+    items.forEach((it, i) => {
+      const x0 = Math.floor(it.w / CELL), x1 = Math.floor(it.e / CELL), y0 = Math.floor(it.s / CELL), y1 = Math.floor(it.n / CELL);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) return;   // nét rất dài (hiếm): bỏ qua khi tìm cặp gần
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+        const k = x + ':' + y; let c = cells.get(k); if (!c) cells.set(k, c = []); c.push(i);
+      }
+    });
+    cells.forEach((list, k) => {
+      const [cx, cy] = k.split(':').map(Number);
+      const near = [];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const c = cells.get((cx + dx) + ':' + (cy + dy)); if (c) near.push(...c); }
+      for (const i of list) for (const j of near) {
+        if (j <= i) continue;
+        const a = items[i], b = items[j];
+        if (Math.max(0, a.s - b.n, b.s - a.n) <= GAP_LAT && Math.max(0, a.w - b.e, b.w - a.e) <= GAP_LNG) parent[find(i)] = find(j);
+      }
+    });
+    const out = new Map();
+    items.forEach((it, i) => out.set(it.fi, find(i)));
+    return out;
+  }
+
+  /** Tên một khu depot: tên depot theo hồ sơ (nếu nét gắn được), tên khối; không có thì "Depot gần ga …". */
+  function depotGroupName(g, data) {
+    const generic = /^(depots?|0|defpoints)$/i;
+    const best = [...g.names.entries()].filter(([n]) => !generic.test(n)).sort((a, b) => b[1] - a[1])[0];
+    if (best) return best[0];
+    const lat = (g.s + g.n) / 2, lng = (g.w + g.e) / 2;
+    let code = null, bd = Infinity;
+    (data.features || []).forEach(f => {
+      if (!f.properties || f.properties.kind !== 'station') return;
+      const d = distanceM(lat, lng, f.geometry.coordinates[1], f.geometry.coordinates[0]);
+      if (d < bd) { bd = d; code = f.properties.code; }
+    });
+    return code ? `Depot gần ga ${code}` : 'Depot';
+  }
+
   function buildDepotLayer(data) {
     if (depotLayer && map.hasLayer(depotLayer)) map.removeLayer(depotLayer);
     if (depotPlanLayer && map.hasLayer(depotPlanLayer)) map.removeLayer(depotPlanLayer);
     depotLayer = L.featureGroup(); depotIndex.length = 0;
     if (depotPlanOutline && map.hasLayer(depotPlanOutline)) map.removeLayer(depotPlanOutline);
     depotPlanLayer = L.featureGroup(); depotPlanOutline = L.featureGroup();
-    const planGroups = new Map();   // tên → {bounds, count, line, rings, points}
-    (data.features || []).forEach(f => {
+    const planGroups = new Map();   // khu depot (cụm nét gần nhau) → {tên, bounds, count, line, rings, points}
+    const clusterOf = clusterDepotPlans(data);
+    (data.features || []).forEach((f, fi) => {
       const p = f.properties || {};
       if (p.kind !== 'depot_plan' || !f.geometry) return;
-      const gname = depotPlanName(p);
-      let g = planGroups.get(gname);
-      if (!g) planGroups.set(gname, g = { s: 90, n: -90, w: 180, e: -180, count: 0, line: p.line, rings: [], points: [] });
+      const key = clusterOf.get(fi);
+      let g = planGroups.get(key);
+      if (!g) planGroups.set(key, g = { s: 90, n: -90, w: 180, e: -180, count: 0, line: p.line, rings: [], points: [], names: new Map() });
+      const nm = depotPlanName(p); g.names.set(nm, (g.names.get(nm) || 0) + 1);
       const flat = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates;
       flat.forEach(q => { g.s = Math.min(g.s, q[1]); g.n = Math.max(g.n, q[1]); g.w = Math.min(g.w, q[0]); g.e = Math.max(g.e, q[0]); g.points.push(q); });
       if (f.geometry.type === 'Polygon') g.rings.push(flat);
@@ -863,8 +921,11 @@
     // (nằm dưới các nét chi tiết). Thêm vào đầu nhóm để vẽ trước, các nét chi tiết đè lên trên.
     const detail = depotPlanLayer.getLayers();
     depotPlanLayer.clearLayers();
-    planGroups.forEach((g, name) => {
-      const areaRings = depotAreaRings(g.rings, g.points).map(r => r.map(q => [q[1], q[0]]));
+    planGroups.forEach((g) => {
+      const name = depotGroupName(g, data);
+      // Khu lớn quá 3 km thì không phải một depot: không tô, chỉ vẽ khung
+      const extentM = distanceM(g.s, g.w, g.n, g.e);
+      const areaRings = extentM <= 3000 ? depotAreaRings(g.rings, g.points).map(r => r.map(q => [q[1], q[0]])) : [];
       areaRings.forEach(r => L.polygon(r, Object.assign({ renderer: canvasRenderer, color: '#ca8a04', weight: 1, interactive: false }, DEPOT_FILL)).addTo(depotPlanLayer));
       const pad = 0.0004, box = [[g.s - pad, g.w - pad], [g.s - pad, g.e + pad], [g.n + pad, g.e + pad], [g.n + pad, g.w - pad]];
       const r = areaRings.length
