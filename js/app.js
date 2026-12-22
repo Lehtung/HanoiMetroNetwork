@@ -773,6 +773,14 @@
   let depotPlanLayer = null;     // hình vẽ mặt bằng depot lấy từ DXF (kind = 'depot_plan')
   // Toàn bộ diện tích depot tô màu vàng (vùng đất depot theo hồ sơ và vùng bao hình vẽ mặt bằng depot)
   const DEPOT_FILL = { fillColor: '#facc15', fillOpacity: 0.5 };
+  // Vùng tô vàng nằm ở lớp riêng DƯỚI các tuyến, ga (overlayPane, z-index 400) để không làm đổi màu, che khuất tuyến
+  const DEPOT_PANE = (() => {
+    if (!map.createPane) return undefined;
+    const pane = map.createPane('depotFill');
+    pane.style.zIndex = 350;
+    return 'depotFill';
+  })();
+  const depotFillOpts = (extra) => Object.assign(DEPOT_PANE ? { pane: DEPOT_PANE } : {}, extra, DEPOT_FILL);
 
   /** Bao lồi của tập điểm [[lng, lat], ...] (thuật toán chuỗi đơn điệu), trả về vòng khép kín. */
   function convexHull(points) {
@@ -926,11 +934,11 @@
       // Khu lớn quá 3 km thì không phải một depot: không tô, chỉ vẽ khung
       const extentM = distanceM(g.s, g.w, g.n, g.e);
       const areaRings = extentM <= 3000 ? depotAreaRings(g.rings, g.points).map(r => r.map(q => [q[1], q[0]])) : [];
-      areaRings.forEach(r => L.polygon(r, Object.assign({ renderer: canvasRenderer, color: '#ca8a04', weight: 1, interactive: false }, DEPOT_FILL)).addTo(depotPlanLayer));
+      areaRings.forEach(r => L.polygon(r, depotFillOpts({ color: '#ca8a04', weight: 1, interactive: false })).addTo(depotPlanLayer));
       const pad = 0.0004, box = [[g.s - pad, g.w - pad], [g.s - pad, g.e + pad], [g.n + pad, g.e + pad], [g.n + pad, g.w - pad]];
       const r = areaRings.length
-        ? L.polygon(areaRings, Object.assign({ color: '#ca8a04', weight: 2 }, DEPOT_FILL))
-        : L.polygon(box, Object.assign({ color: '#ca8a04', weight: 2, dashArray: '4 4' }, DEPOT_FILL));
+        ? L.polygon(areaRings, depotFillOpts({ color: '#ca8a04', weight: 2 }))
+        : L.polygon(box, Object.assign({ color: '#ca8a04', weight: 2, dashArray: '4 4', fill: false }));
       r.bindTooltip('🏭 Mặt bằng ' + esc(name), { permanent: true, direction: 'top', className: 'st-label depot-label' });
       r.bindPopup(`<b>Mặt bằng ${esc(name)}</b><br>${g.count.toLocaleString('vi-VN')} nét từ bản vẽ DXF<br><span class="sub">Phóng tới mức ${DEPOT_PLAN_MIN_ZOOM} trở lên để thấy nét chi tiết.</span>`);
       r.on('click', () => map.fitBounds([[g.s, g.w], [g.n, g.e]], { padding: [30, 30] }));
@@ -948,7 +956,7 @@
       let layer, at;
       if (p.kind === 'depot') {
         // Vùng đất depot: tô vàng toàn bộ diện tích, viền giữ màu theo phương án
-        layer = L.polygon(f.geometry.coordinates[0].map(c => [c[1], c[0]]), Object.assign({ color: col, weight: 2, dashArray: '7 4' }, DEPOT_FILL));
+        layer = L.polygon(f.geometry.coordinates[0].map(c => [c[1], c[0]]), depotFillOpts({ color: col, weight: 2, dashArray: '7 4' }));
         at = p.label ? [p.label[1], p.label[0]] : null;
         if (!at) { const b = layer.getBounds(); at = [(b.getNorth() + b.getSouth()) / 2, (b.getEast() + b.getWest()) / 2]; }
       } else if (p.kind === 'depot_point') {
