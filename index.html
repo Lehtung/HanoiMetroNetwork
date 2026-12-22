@@ -548,27 +548,39 @@
         <label for="as-file">1. Chọn file DXF có hình mặt bằng ga (một hoặc nhiều ga)</label>
         <input type="file" id="as-file" accept=".dxf">
         <div class="hint">Trong AutoCAD: Save As → AutoCAD 2018 DXF. Hình ga vẽ theo toạ độ bất kỳ (toạ độ riêng hoặc VN-2000), đơn vị mét hoặc milimét.
-          Phần mềm tự tách từng hình ga (các cụm nét vẽ gần nhau), bỏ khung tên, và tìm hướng chính của hình ga (hướng ke ga, đường ray) để xoay theo hướng tuyến.</div>
+          Phần mềm ưu tiên các layer có tên <b>Ga</b> / <b>Station</b>, tách từng hình ga (mỗi layer một ga, hoặc theo cụm nét vẽ gần nhau), bỏ khung tên, và tìm hướng chính của hình ga (hướng ke ga, đường ray) để xoay theo hướng tuyến.</div>
         <div class="progress" id="as-progress"><div></div></div>
         <div class="hint" id="as-status"></div>
       </div>
       <div id="as-options" hidden>
         <div class="field">
-          <label>2. Chọn hình ga cần đặt</label>
+          <label>2. Layer chứa hình ga</label>
+          <div class="hint" id="as-layer-note"></div>
+          <input type="search" id="as-layer-filter" placeholder="Lọc tên layer…">
+          <div class="layer-pick" id="as-layers"></div>
+          <div class="row" style="align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
+            <button type="button" class="btn" id="as-pick-ga" title="Chỉ chọn các layer có tên Ga, Nhà ga, Station">Chọn layer tên Ga / Station</button>
+            <label for="as-group" class="hint" style="margin:0">Cách tách hình ga</label>
+            <select id="as-group" style="width:auto;flex:0 0 auto">
+              <option value="auto">Tự chọn</option>
+              <option value="layer">Mỗi layer là một ga</option>
+              <option value="cluster">Gom theo cụm nét vẽ (một ga vẽ trên nhiều layer)</option>
+            </select>
+            <button type="button" class="btn primary" id="as-relayer">↻ Tách lại hình ga</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>3. Chọn hình ga cần đặt</label>
+          <input type="search" id="as-cand-filter" placeholder="Lọc theo tên, mã ga, layer…" hidden>
           <div class="as-list" id="as-list"></div>
           <div class="row" style="align-items:center;margin-top:6px;gap:8px">
             <label for="as-unit" class="hint" style="margin:0">Đơn vị bản vẽ</label>
             <select id="as-unit" style="width:auto;flex:0 0 auto"><option value="1">mét</option><option value="0.01">xentimét</option><option value="0.001">milimét</option></select>
             <span class="hint" id="as-unit-note"></span>
           </div>
-          <details style="margin-top:6px"><summary>Layer dùng để tách hình ga (bỏ bớt layer khung tên, kích thước, ghi chú…)</summary>
-            <input type="search" id="as-layer-filter" placeholder="Lọc tên layer…" style="margin-top:6px">
-            <div class="layer-pick" id="as-layers"></div>
-            <button type="button" class="btn" id="as-relayer">↻ Tách lại hình ga theo các layer đã chọn</button>
-          </details>
         </div>
         <div class="field">
-          <label>3. Vị trí đặt</label>
+          <label>4. Vị trí đặt</label>
           <div class="as-mode" id="as-box-station">
             <label><input type="radio" name="as-mode" value="station" checked> Đặt vào vị trí một ga có sẵn</label>
             <div class="as-mode-body">
@@ -848,12 +860,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261222b"></script>
-<script src="js/api.js?v=20261222b"></script>
-<script src="js/vn2000.js?v=20261222b"></script>
-<script src="js/dxf-convert.js?v=20261222b"></script>
-<script src="js/xlsx-writer.js?v=20261222b"></script>
-<script src="js/thong-ke.js?v=20261222b"></script>
-<script src="js/app.js?v=20261222b"></script>
+<script src="js/cau-hinh.js?v=20261222c"></script>
+<script src="js/api.js?v=20261222c"></script>
+<script src="js/vn2000.js?v=20261222c"></script>
+<script src="js/dxf-convert.js?v=20261222c"></script>
+<script src="js/xlsx-writer.js?v=20261222c"></script>
+<script src="js/thong-ke.js?v=20261222c"></script>
+<script src="js/app.js?v=20261222c"></script>
 </body>
 </html>

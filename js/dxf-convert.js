@@ -1062,68 +1062,40 @@
     return { code: code || '', name: ga || (blk ? 'Khối ' + blk : '') };
   }
 
+  /** Layer có tên chỉ nhà ga: "Ga", "GA-BAO", "block ga", "!!! Nha Ga", "Station", "STATION_01"… (không nhầm "gach"). */
+  const STATION_LAYER_RE = /(^|[^a-z0-9])(ga|nha ?ga|stations?)([^a-z0-9]|$)|station/i;
+
   /**
-   * Tách các hình mặt bằng ga trong file DXF đã đọc.
-   * @param {object} parsed  kết quả parseDxf
-   * @param {object} [opts]  {layers: danh sách layer dùng (bỏ trống = tự chọn: bỏ layer khung tên, Defpoints)}
-   * @returns {{insunits, unitScale, layers, candidates}} candidates: [{id, name, code, items, count, angle,
-   *          cx, cy, length, width, bbox}] — toạ độ theo đơn vị bản vẽ; items: [{kind:'line'|'ring', pts, layer}]
+   * Gom các mảnh thành nhóm theo khoảng cách (liên kết đơn) và xử lý khung tên.
+   * @param {Array} pieces  [{items, blocks, bb}]
+   * @param {Array} fileBox khung bao cả file (để tính ngưỡng)
+   * @param {number|null} mPerUnit  số mét / đơn vị bản vẽ nếu biết chắc. Khi biết: thêm giới hạn theo mét (nối mảnh
+   *        cách nhau dưới 5 m rồi dưới 30 m, nhóm không lớn quá 1,5 km) để tách được từng ga trong bản vẽ tổng thể
+   *        nhiều ga (vd layer "block ga" của bản vẽ 5 tuyến).
+   * @returns {Array} [{pieces, bb}]
    */
-  function extractStationCandidates(parsed, opts) {
-    opts = opts || {};
-    const allLayers = summarizeLayers(parsed).filter(l => l.total > (l.types.TEXT || 0) + (l.types.MTEXT || 0) + (l.types.POINT || 0));
-    const useLayers = opts.layers ? new Set(opts.layers) : new Set(allLayers.map(l => l.name).filter(n => !FRAME_LAYER_RE.test(n)));
-    const fileScale = INSUNITS_TO_M[parsed.insunits] || null;
-
-    // ---- 1. Khung bao toàn file (bước cung thô) để đoán đơn vị và chọn bước chia cung ----
-    let all = null;
-    forEachGeometry(parsed, (g) => { if (g.kind !== 'point') all = bboxOf(g.pts, all); }, { step: 1e9, layerFilter: l => useLayers.has(l) });
-    if (!all) return { insunits: parsed.insunits ?? null, unitScale: fileScale || 1, layers: allLayers, candidates: [] };
-
-    // ---- 2. Các mảnh: mỗi đối tượng cấp ngoài cùng ----
-    const pieces = [];
-    let total = 0, cut = false;
-    const step = Math.max(bboxSize(all) / 20000, 1e-6);   // cung chia nhỏ khoảng 1/20000 kích thước file
-    for (const e of parsed.entities) {
-      const piece = { items: [], texts: [], blocks: e.type === 'INSERT' ? [get(e, 2)] : [], bb: null };
-      forEachGeometry({ entities: [e], blocks: parsed.blocks }, (g) => {
-        if (g.kind === 'point') { if (g.text && g.type !== 'INSERT') piece.texts.push(g.text); return; }
-        if (!useLayers.has(g.layer)) return;
-        if (total >= STATION_MAX_ITEMS) { cut = true; return; }
-        piece.items.push({ kind: g.kind, pts: simplify(g.pts, step / 4), layer: g.layer });
-        piece.bb = bboxOf(g.pts, piece.bb); total++;
-      }, { step });
-      if (piece.bb || piece.texts.length) {
-        if (!piece.bb) { // chữ: khung bao là điểm đặt chữ
-          const pt = geometry(e, step); piece.bb = pt ? bboxOf(pt.pts) : null;
-          if (!piece.bb) continue;
-        }
-        pieces.push(piece);
-      }
-    }
-
-    // ---- 3. Khung tên / khung bản vẽ: mảnh chiếm > 25% diện tích file và bao tâm của >= 3 mảnh khác ----
+  function clusterPieces(pieces, fileBox, mPerUnit) {
+    const cap = (v, m) => mPerUnit ? Math.min(v, m / mPerUnit) : v;
+    const maxGroup = mPerUnit ? 1500 / mPerUnit : Infinity;
+    // Khung tên / khung bản vẽ: mảnh có đường khép kín gần như lấp đầy khung bao (khung chữ nhật đặt thẳng),
+    // chiếm > 25% diện tích, bao tâm của >= 3 mảnh khác. Đường thẳng chéo (vd ray xiên) có khung bao lớn nhưng không phải khung.
     const area = (b) => (b[2] - b[0]) * (b[3] - b[1]);
-    const allArea = Math.max(area(all), 1e-9);
-    const centers = pieces.map(p => [(p.bb[0] + p.bb[2]) / 2, (p.bb[1] + p.bb[3]) / 2]);
-    // Chỉ xét mảnh có đường khép kín gần như lấp đầy khung bao (khung chữ nhật đặt thẳng); đường thẳng chéo
-    // (vd đường ray xiên) có khung bao lớn nhưng không phải khung bản vẽ.
+    const allArea = Math.max(area(fileBox), 1e-9);
     const ringArea = (pts) => { let a = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]); return Math.abs(a / 2); };
+    const centers = pieces.map(p => [(p.bb[0] + p.bb[2]) / 2, (p.bb[1] + p.bb[3]) / 2]);
     pieces.forEach((p, i) => {
-      if (!p.items.length || area(p.bb) < 0.25 * allArea) return;
-      const fillRatio = Math.max(0, ...p.items.filter(it => it.kind === 'ring').map(it => ringArea(it.pts))) / Math.max(area(p.bb), 1e-9);
-      if (fillRatio < 0.8) return;
+      p.container = false;
+      if (area(p.bb) < 0.25 * allArea) return;
+      const fill = Math.max(0, ...p.items.filter(it => it.kind === 'ring').map(it => ringArea(it.pts))) / Math.max(area(p.bb), 1e-9);
+      if (fill < 0.8) return;
       let inside = 0;
       centers.forEach((c, j) => { if (j !== i && c[0] > p.bb[0] && c[0] < p.bb[2] && c[1] > p.bb[1] && c[1] < p.bb[3]) inside++; });
       p.container = inside >= 3;
     });
-
-    // ---- 4. Gom nhóm liên kết đơn ----
-    const linkers = pieces.filter(p => !p.container);
-    let groups = linkers.map(p => ({ pieces: [p], bb: p.bb.slice() }));
+    let groups = pieces.filter(p => !p.container).map(p => ({ pieces: [p], bb: p.bb.slice() }));
     // Vòng 1: nối các mảnh chạm nhau hoặc rất gần (0,5% kích thước file)
     // Vòng 2: nối các nhóm cách nhau < 15% kích thước nhóm lớn hơn. Lặp đến khi không đổi.
-    const passes = [() => bboxSize(all) * 0.005, (a, b) => 0.15 * Math.max(bboxSize(a.bb), bboxSize(b.bb))];
+    const passes = [() => cap(bboxSize(fileBox) * 0.005, 5), (a, b) => cap(0.15 * Math.max(bboxSize(a.bb), bboxSize(b.bb)), 30)];
     for (const thr of passes) {
       let changed = true, guard = 0;
       while (changed && guard++ < 50) {
@@ -1133,7 +1105,7 @@
         for (const g of groups) {
           let merged = false;
           for (const h of out) {
-            if (bboxGap(g.bb, h.bb) <= thr(g, h)) { h.pieces.push(...g.pieces); h.bb = bboxMerge(h.bb, g.bb); merged = true; changed = true; break; }
+            if (bboxGap(g.bb, h.bb) <= thr(g, h) && bboxSize(bboxMerge(g.bb, h.bb)) <= maxGroup) { h.pieces.push(...g.pieces); h.bb = bboxMerge(h.bb, g.bb); merged = true; changed = true; break; }
           }
           if (!merged) out.push(g);
         }
@@ -1142,32 +1114,119 @@
     }
     // Khung bao quanh đúng một nhóm (vd đường bao ga): gắn vào nhóm đó; bao nhiều nhóm (khung tên): bỏ
     pieces.filter(p => p.container).forEach(p => {
-      const inside = groups.filter(g => g.bb[0] >= p.bb[0] && g.bb[2] <= p.bb[2] && g.bb[1] >= p.bb[1] && g.bb[3] <= p.bb[3] && g.pieces.some(q => q.items.length));
+      const inside = groups.filter(g => g.bb[0] >= p.bb[0] && g.bb[2] <= p.bb[2] && g.bb[1] >= p.bb[1] && g.bb[3] <= p.bb[3]);
       if (inside.length === 1) { inside[0].pieces.push(p); inside[0].bb = bboxMerge(inside[0].bb, p.bb); }
+      else if (!groups.length) groups.push({ pieces: [p], bb: p.bb.slice() });   // chỉ có mỗi khung: vẫn lấy
     });
+    // Bỏ nhóm vụn (nhỏ hơn 10% nhóm lớn nhất và ít nét)
+    const maxSize = Math.max(0, ...groups.map(g => bboxSize(g.bb)));
+    return groups.filter(g => bboxSize(g.bb) >= 0.1 * maxSize || g.pieces.reduce((n, p) => n + p.items.length, 0) >= 50);
+  }
 
-    // ---- 5. Mỗi nhóm đủ lớn là một ga ----
-    const sized = groups.map(g => ({ g, items: g.pieces.flatMap(p => p.items) })).filter(x => x.items.length);
-    const maxSize = Math.max(0, ...sized.map(x => bboxSize(x.g.bb)));
-    const candidates = [];
-    sized.filter(x => bboxSize(x.g.bb) >= 0.1 * maxSize || x.items.length >= 50).forEach((x, i) => {
-      const angle = dominantAngle(x.items);
-      const ob = orientedBox(x.items, angle);
-      const nm = guessStationName(x.g.pieces.flatMap(p => p.texts), x.g.pieces.flatMap(p => p.blocks));
-      candidates.push({ id: i + 1, code: nm.code, name: nm.name, items: x.items, count: x.items.length,
-        angle, cx: ob.cx, cy: ob.cy, length: ob.length, width: ob.width, bbox: x.g.bb });
-    });
-    // Ga lớn trước; đặt tên mặc định "Hình ga 1, 2…" cho nhóm không có tên
-    candidates.sort((a, b) => b.length - a.length).forEach((c, i) => { c.id = i + 1; if (!c.name && !c.code) c.name = 'Hình ga ' + (i + 1); });
+  /**
+   * Tách các hình mặt bằng ga trong file DXF đã đọc.
+   * @param {object} parsed  kết quả parseDxf
+   * @param {object} [opts]  {layers: danh sách layer dùng (bỏ trống = tự chọn: layer tên Ga/Station nếu có, không thì
+   *                          mọi layer trừ khung tên, Defpoints); byLayer: true = mỗi layer là một nhóm riêng (ga),
+   *                          false = gom theo cụm nét vẽ, bỏ trống = tự chọn}
+   * @returns {{insunits, unitScale, layers, stationLayers, byLayer, candidates}} candidates: [{id, name, code, layer,
+   *          items, count, angle, cx, cy, length, width, bbox}] — toạ độ theo đơn vị bản vẽ; items: [{kind, pts, layer}]
+   */
+  function extractStationCandidates(parsed, opts) {
+    opts = opts || {};
+    const allLayers = summarizeLayers(parsed).filter(l => l.total > (l.types.TEXT || 0) + (l.types.MTEXT || 0) + (l.types.POINT || 0));
+    const stationLayers = allLayers.map(l => l.name).filter(n => STATION_LAYER_RE.test(n) && !FRAME_LAYER_RE.test(n));
+    const useLayers = opts.layers ? new Set(opts.layers)
+      : new Set(stationLayers.length ? stationLayers : allLayers.map(l => l.name).filter(n => !FRAME_LAYER_RE.test(n)));
+    const fileScale = INSUNITS_TO_M[parsed.insunits] || null;
+    const empty = { insunits: parsed.insunits ?? null, unitScale: fileScale || 1, unitFromFile: !!fileScale, stationLayers, byLayer: false,
+      layers: allLayers.map(l => Object.assign({}, l, { used: useLayers.has(l.name) })), candidates: [] };
 
-    // Đơn vị: theo $INSUNITS; không có thì đoán theo chiều dài ga (ga thật dài 60–600 m)
+    // ---- 1. Khung bao toàn file (bước cung thô) để chọn bước chia cung ----
+    let all = null;
+    forEachGeometry(parsed, (g) => { if (g.kind !== 'point') all = bboxOf(g.pts, all); }, { step: 1e9, layerFilter: l => useLayers.has(l) });
+    if (!all) return empty;
+
+    // ---- 2. Các mảnh: mỗi đối tượng cấp ngoài cùng, tách riêng theo layer; chữ để riêng (đặt tên ga) ----
+    const pieces = [], texts = [];
+    let total = 0, cut = false;
+    const step = Math.max(bboxSize(all) / 20000, 1e-6);   // cung chia nhỏ khoảng 1/20000 kích thước file
+    for (const e of parsed.entities) {
+      const byLayerPiece = new Map();   // layer -> mảnh
+      const blocks = e.type === 'INSERT' ? [get(e, 2)] : [];
+      forEachGeometry({ entities: [e], blocks: parsed.blocks }, (g) => {
+        if (g.kind === 'point') { if (g.text && g.type !== 'INSERT') texts.push({ text: g.text, x: g.pts[0][0], y: g.pts[0][1] }); return; }
+        if (!useLayers.has(g.layer)) return;
+        if (total >= STATION_MAX_ITEMS) { cut = true; return; }
+        let piece = byLayerPiece.get(g.layer);
+        if (!piece) byLayerPiece.set(g.layer, piece = { layer: g.layer, items: [], blocks, bb: null });
+        piece.items.push({ kind: g.kind, pts: simplify(g.pts, step / 4), layer: g.layer });
+        piece.bb = bboxOf(g.pts, piece.bb); total++;
+      }, { step });
+      pieces.push(...byLayerPiece.values());
+    }
+    if (!pieces.length) return empty;
+
+    // Số mét / đơn vị bản vẽ nếu biết chắc: theo $INSUNITS, hoặc bản vẽ đặt theo toạ độ VN-2000 (đơn vị mét)
+    const mPerUnit = fileScale || (looksLikeVn2000(all[0], all[1]) && looksLikeVn2000(all[2], all[3]) ? 1 : null);
+
+    // Mảnh quá lớn so với một ga (vd một khối chứa cả dãy ga của một tuyến): tách thành từng nét để gom lại theo cụm
+    if (mPerUnit) {
+      const maxPiece = 1500 / mPerUnit;
+      for (let i = pieces.length - 1; i >= 0; i--) {
+        const p = pieces[i];
+        if (bboxSize(p.bb) <= maxPiece || p.items.length < 2) continue;
+        pieces.splice(i, 1, ...p.items.map(it => ({ layer: p.layer, items: [it], blocks: p.blocks, bb: bboxOf(it.pts) })));
+      }
+    }
+
+    // ---- 3. Cách gom nhóm ----
+    // Tự chọn "mỗi layer một ga" khi có từ 2 layer tên Ga/Station được dùng và hình của chúng nằm tách rời nhau
+    // (mỗi layer là một ga riêng). Nếu các layer chồng lên nhau (một ga vẽ trên nhiều layer) thì gom theo cụm.
+    const usedNames = [...new Set(pieces.map(p => p.layer))];
+    let byLayer = opts.byLayer;
+    if (byLayer === undefined || byLayer === null) {
+      const named = usedNames.filter(n => STATION_LAYER_RE.test(n));
+      byLayer = false;
+      if (named.length >= 2) {
+        const boxes = named.map(n => pieces.filter(p => p.layer === n).reduce((b, p) => bboxMerge(b, p.bb), [Infinity, Infinity, -Infinity, -Infinity]));
+        byLayer = boxes.every((a, i) => boxes.every((b, j) => i === j || bboxGap(a, b) > 0));
+      }
+    }
+    const groups = [];   // [{pieces, bb, layer?}]
+    if (byLayer) {
+      usedNames.sort((a, b) => a.localeCompare(b)).forEach(name => {
+        const ps = pieces.filter(p => p.layer === name);
+        const gs = clusterPieces(ps, ps.reduce((b, p) => bboxMerge(b, p.bb), [Infinity, Infinity, -Infinity, -Infinity]), mPerUnit);
+        gs.forEach((g, i) => { g.layer = name; g.part = gs.length > 1 ? i + 1 : 0; groups.push(g); });
+      });
+    } else groups.push(...clusterPieces(pieces, all, mPerUnit));
+
+    // ---- 4. Mỗi nhóm là một ga: hướng chính, tâm, kích thước, tên ----
+    const candidates = groups.map(g => {
+      const items = g.pieces.flatMap(p => p.items);
+      if (!items.length) return null;
+      const angle = dominantAngle(items);
+      const ob = orientedBox(items, angle);
+      // Chữ nằm trong khung bao (nới rộng 10%) dùng để đặt tên
+      const pad = Math.max(bboxSize(g.bb) * 0.1, mPerUnit ? 60 / mPerUnit : 0);   // nhãn tên ga thường đặt cạnh hình ga
+      const inText = texts.filter(t => t.x >= g.bb[0] - pad && t.x <= g.bb[2] + pad && t.y >= g.bb[1] - pad && t.y <= g.bb[3] + pad).map(t => t.text);
+      const nm = guessStationName(inText, g.pieces.flatMap(p => p.blocks));
+      const name = g.layer ? g.layer + (g.part ? ` (${g.part})` : '') : nm.name;
+      return { id: 0, code: nm.code, name, layer: g.layer || '', items, count: items.length,
+        angle, cx: ob.cx, cy: ob.cy, length: ob.length, width: ob.width, bbox: g.bb };
+    }).filter(Boolean);
+    // Theo layer: giữ thứ tự tên layer; theo cụm: ga lớn trước. Nhóm không tên: "Hình ga 1, 2…"
+    if (!byLayer) candidates.sort((a, b) => b.length - a.length);
+    candidates.forEach((c, i) => { c.id = i + 1; if (!c.name && !c.code) c.name = 'Hình ga ' + (i + 1); });
+
+    // Đơn vị: theo $INSUNITS; không có thì đoán theo chiều dài ga lớn nhất (ga thật dài 60–600 m)
     let unitScale = fileScale;
     if (!unitScale) {
-      const L = candidates.length ? candidates[0].length : bboxSize(all);
+      const L = Math.max(0, ...candidates.map(c => c.length)) || bboxSize(all);
       unitScale = L > 3000 ? 0.001 : L > 1000 ? 0.01 : 1;
     }
-    return { insunits: parsed.insunits ?? null, unitScale, unitFromFile: !!fileScale, layers: allLayers.map(l => Object.assign({}, l, { used: useLayers.has(l.name) })),
-      candidates, cut, maxItems: STATION_MAX_ITEMS };
+    return Object.assign(empty, { unitScale, byLayer, candidates, cut, maxItems: STATION_MAX_ITEMS });
   }
 
   /** DXF từ AutoCAD 2007 trở lên là UTF-8; bản cũ hơn dùng bảng mã $DWGCODEPAGE (vd ANSI_1258). */

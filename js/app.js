@@ -1926,30 +1926,42 @@
       const buf = await f.arrayBuffer();
       await converter.parse(buf, (m, fr) => setProgress('as-progress', 'as-status', m, fr));
       stationImport = { fileName: f.name, parseId: converter.parseId, result: null, selectedId: null };
+      $('as-group').value = 'auto';
       await extractStations(null);
     } catch (err) { $('as-err').textContent = 'Không đọc được file: ' + err.message; hideProgress('as-progress'); }
   };
 
-  /** Tách các hình ga trong file đã đọc. layers: danh sách layer dùng (null = tự chọn). */
+  /** Tách các hình ga trong file đã đọc. layers: danh sách layer dùng (null = tự chọn: layer tên Ga/Station nếu có). */
   async function extractStations(layers) {
     setProgress('as-progress', 'as-status', 'Đang tách các hình ga', 0.9);
-    const r = await converter.stations({ layers });
+    const g = $('as-group').value;
+    const r = await converter.stations({ layers, byLayer: g === 'layer' ? true : g === 'cluster' ? false : null });
     const res = r.data;
     stationImport.result = res;
     hideProgress('as-progress');
     const n = res.candidates.length;
+    // Danh sách layer: luôn hiện để chọn lại; ghi chú layer Ga/Station tìm thấy
+    renderLayerPicker('as-layers', 'as-layer-filter', res.layers.map(l => Object.assign({ types: {}, inBlocks: 0 }, l)), new Set(res.layers.filter(l => l.used).map(l => l.name)));
+    $('as-layer-note').innerHTML = res.stationLayers.length
+      ? `Layer có tên Ga / Station: <b>${res.stationLayers.map(esc).join('</b>, <b>')}</b>.` + (layers ? '' : ' Phần mềm đã chọn sẵn các layer này.')
+      : 'Không có layer nào tên Ga / Station: phần mềm dùng mọi layer (trừ khung tên). Bỏ bớt layer không phải hình ga rồi bấm "Tách lại".';
+    $('as-pick-ga').disabled = !res.stationLayers.length;
+    $('as-options').hidden = false;
     if (!n) {
       $('as-status').textContent = '';
+      $('as-list').innerHTML = ''; $('as-place').disabled = true;
       $('as-err').textContent = 'Không tìm thấy hình vẽ nào trên các layer đã chọn.';
       return;
     }
-    $('as-status').textContent = `Đã đọc ${stationImport.fileName}: tìm thấy ${n} hình ga.` +
-      (res.cut ? ` File rất nhiều nét, chỉ lấy ${res.maxItems.toLocaleString('vi-VN')} nét đầu.` : '');
+    $('as-err').textContent = '';
+    $('as-status').textContent = `Đã đọc ${stationImport.fileName}: ${n} hình ga ` +
+      (res.byLayer ? '(mỗi layer một ga).' : '(gom theo cụm nét vẽ).') +
+      (res.cut ? ` File rất nhiều nét, chỉ lấy ${res.maxItems.toLocaleString('vi-VN')} nét đầu: hãy chọn ít layer hơn.` : '');
+    $('as-cand-filter').hidden = n <= 8; $('as-cand-filter').value = '';
     // Đơn vị: theo $INSUNITS trong file, không có thì phần mềm đoán theo kích thước
     $('as-unit').value = String(res.unitScale);
     if ($('as-unit').value !== String(res.unitScale)) $('as-unit').value = '1';
     $('as-unit-note').textContent = res.unitFromFile ? '(theo khai báo đơn vị trong file)' : '(phần mềm tự đoán theo kích thước; đổi nếu sai)';
-    renderLayerPicker('as-layers', 'as-layer-filter', res.layers.map(l => Object.assign({ types: {}, inBlocks: 0 }, l)), new Set(res.layers.filter(l => l.used).map(l => l.name)));
     stationImport.selectedId = res.candidates[0].id;
     renderCandidateList();
     selectCandidate(res.candidates[0].id);
@@ -1963,6 +1975,32 @@
     try { await extractStations(ls); } catch (err) { $('as-err').textContent = err.message; }
   };
   $('as-unit').onchange = renderCandidateList;
+  $('as-group').onchange = () => $('as-relayer').click();
+  $('as-pick-ga').onclick = () => {
+    const res = stationImport && stationImport.result; if (!res) return;
+    const want = new Set(res.stationLayers);
+    $('as-layers').querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = want.has(i.value); });
+    $('as-layers').dispatchEvent(new Event('change'));
+    $('as-relayer').click();
+  };
+  // Lọc danh sách hình ga (khi file có nhiều ga)
+  $('as-cand-filter').oninput = () => {
+    const q = $('as-cand-filter').value.trim().toLowerCase();
+    $('as-list').querySelectorAll('.as-item').forEach(el => { el.style.display = !q || el.dataset.q.includes(q) ? '' : 'none'; });
+  };
+
+  /** Ga có sẵn gần tâm hình ga (trong 500 m, khi hình vẽ theo toạ độ VN-2000, đơn vị mét): {code, dist} hoặc null. */
+  function nearStationOfCandidate(c, unit) {
+    if (unit !== 1 || !(c.cx > 100000 && c.cx < 900000 && c.cy > 900000 && c.cy < 2700000)) return null;
+    let best = null;
+    placementBaseData().features.forEach(f => {
+      const p = f.properties || {};
+      if (p.kind !== 'station' || p.x_vn2000 == null) return;
+      const d = Math.hypot(p.x_vn2000 - c.cx, p.y_vn2000 - c.cy);
+      if (d < 500 && (!best || d < best.dist)) best = { code: p.code, dist: d };
+    });
+    return best;
+  }
 
   /** Hình thu nhỏ (SVG) của một hình ga, đã xoay cho hướng chính nằm ngang. */
   function candidateThumb(c) {
@@ -1979,12 +2017,13 @@
   function renderCandidateList() {
     const res = stationImport && stationImport.result; if (!res) return;
     const sc = Number($('as-unit').value) || 1;
-    $('as-list').innerHTML = res.candidates.map(c => `<label class="as-item">
+    $('as-list').innerHTML = res.candidates.map(c => { const near = nearStationOfCandidate(c, sc); return `<label class="as-item" data-q="${esc([c.code, c.name, c.layer, near && near.code].filter(Boolean).join(' ').toLowerCase())}">
       <input type="radio" name="as-cand" value="${c.id}" ${c.id === stationImport.selectedId ? 'checked' : ''}>
       ${candidateThumb(c)}
-      <span><b>${esc(c.code || c.name)}</b>${c.code && c.name ? ' – ' + esc(c.name) : ''}
-        <span class="sub">${(c.length * sc).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} × ${(c.width * sc).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} m · ${c.count.toLocaleString('vi-VN')} nét · hướng chính ${c.angle.toFixed(1)}°</span>
-        ${c.length * sc > 3000 ? '<span class="sub" style="color:#b45309">Hình rất lớn: có thể không phải hình một ga (kiểm tra đơn vị hoặc bỏ bớt layer).</span>' : ''}</span></label>`).join('');
+      <span><b>${esc(c.code || (near ? 'Gần ga ' + near.code : c.name))}</b>${(c.code || near) && c.name ? ' – ' + esc(c.name) : ''}
+        <span class="sub">${(c.length * sc).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} × ${(c.width * sc).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} m · ${c.count.toLocaleString('vi-VN')} nét · hướng chính ${c.angle.toFixed(1)}°${c.layer && c.layer !== c.name ? ' · layer ' + esc(c.layer) : ''}</span>
+        ${near ? `<span class="sub" style="color:#1f4d24">Vẽ theo VN-2000, cách ga ${esc(near.code)} ${Math.round(near.dist)} m</span>` : ''}
+        ${c.length * sc > 3000 ? '<span class="sub" style="color:#b45309">Hình rất lớn: có thể không phải hình một ga (kiểm tra đơn vị hoặc bỏ bớt layer).</span>' : ''}</span></label>`; }).join('');
     $('as-list').querySelectorAll('input[name="as-cand"]').forEach(r => r.onchange = () => selectCandidate(Number(r.value)));
   }
   /** Chọn một hình ga: gợi ý vị trí đặt (mã ga có sẵn trùng tên → ga đó; hình vẽ ở toạ độ VN-2000 → toạ độ đó). */
@@ -1992,8 +2031,10 @@
     stationImport.selectedId = id;
     const c = stationImport.result.candidates.find(x => x.id === id); if (!c) return;
     const sc = Number($('as-unit').value) || 1;
+    const near = nearStationOfCandidate(c, sc);
     const exists = c.code && [...$('as-station').options].some(o => o.value === c.code);
     if (exists) { $('as-station').value = c.code; setPlaceMode('station'); }
+    else if (near) { $('as-station').value = near.code; setPlaceMode('station'); }
     else if (sc === 1 && c.cx > 100000 && c.cx < 900000 && c.cy > 900000 && c.cy < 2700000) {
       // Hình ga vẽ sẵn theo VN-2000: điền toạ độ tâm hình ga
       $('as-sys').value = 'vn2000'; $('as-ktt').value = detectLon0(placementBaseData()) + '|3';
