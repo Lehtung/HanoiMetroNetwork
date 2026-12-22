@@ -213,6 +213,10 @@
   .tag.yellow { background: #fff4d6; color: #8a5a00; }
   #adm-users button { margin: 0 4px 2px 0; }
   #adm-msg code { font-size: 15px; background: #fff; padding: 1px 6px; border-radius: 4px; user-select: all; }
+  /* Hộp hiện mật khẩu tạm: giữ nguyên đến khi người dùng xác nhận đã lưu */
+  #tp-value { width: 100%; font: 600 22px/1.3 Consolas, 'Courier New', monospace; letter-spacing: 1px; text-align: center;
+    padding: 10px; border: 2px dashed var(--brand, #438c44); border-radius: 8px; background: #f6fbf4; }
+  #tp-copied { color: var(--brand, #438c44); font-weight: 600; min-height: 1.2em; }
 
   /* ---------- Google: Street View, logo, liên kết ---------- */
   #sv-panel { display: none; width: 42%; min-width: 320px; flex: none; border-left: 1px solid var(--line); flex-direction: column; background: #111; z-index: 800; }
@@ -427,6 +431,26 @@
       <button type="submit" class="btn primary" id="pw-submit">Đổi mật khẩu</button>
     </div>
   </form>
+</dialog>
+
+<!-- Mật khẩu tạm (sau khi tạo tài khoản / đặt lại mật khẩu): không tự đóng, phải xác nhận đã lưu -->
+<dialog id="dlg-temppw">
+  <div class="dlg">
+    <h3 id="tp-title">Mật khẩu tạm</h3>
+    <div class="body">
+      <p id="tp-intro" style="margin-top:0"></p>
+      <input type="text" id="tp-value" readonly aria-label="Mật khẩu tạm">
+      <div class="row" style="margin-top:8px;align-items:center">
+        <button type="button" class="btn primary" id="tp-copy">📋 Sao chép mật khẩu</button>
+        <span id="tp-copied"></span>
+      </div>
+      <p class="hint" id="tp-note"></p>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="tp-saved"> Tôi đã sao chép và lưu mật khẩu này</label>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" id="tp-close" disabled>Đóng</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Quản trị tài khoản -->
@@ -695,12 +719,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261221j"></script>
-<script src="js/api.js?v=20261221j"></script>
-<script src="js/vn2000.js?v=20261221j"></script>
-<script src="js/dxf-convert.js?v=20261221j"></script>
-<script src="js/xlsx-writer.js?v=20261221j"></script>
-<script src="js/thong-ke.js?v=20261221j"></script>
-<script src="js/app.js?v=20261221j"></script>
+<script src="js/cau-hinh.js?v=20261222a"></script>
+<script src="js/api.js?v=20261222a"></script>
+<script src="js/vn2000.js?v=20261222a"></script>
+<script src="js/dxf-convert.js?v=20261222a"></script>
+<script src="js/xlsx-writer.js?v=20261222a"></script>
+<script src="js/thong-ke.js?v=20261222a"></script>
+<script src="js/app.js?v=20261222a"></script>
 </body>
 </html>

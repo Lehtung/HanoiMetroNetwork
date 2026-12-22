@@ -1292,7 +1292,10 @@
         return `<tr data-ten="${esc(n.ten)}"><td><b>${esc(n.ten)}</b></td><td>${esc(n.ho_ten)}</td>
           <td><select data-hd="vai" ${minh ? 'disabled title="Không tự đổi vai trò của mình"' : ''}>${Object.keys(VAI_TRO).map(k => `<option value="${k}" ${k === n.vai_tro ? 'selected' : ''}>${VAI_TRO[k]}</option>`).join('')}</select></td>
           <td>${tt}</td><td>${esc(n.dang_nhap_cuoi)}</td><td>${esc(n.doi_mk_luc)}</td>
-          <td><button type="button" class="btn small" data-hd="dat_lai">Đặt lại mật khẩu</button>${minh ? '' :
+          <td>${minh
+            // Tài khoản của chính mình: đổi mật khẩu bình thường (cần mật khẩu hiện tại), không đặt lại mật khẩu tạm
+            ? '<button type="button" class="btn small" data-hd="doi_mk" title="Đổi mật khẩu của chính bạn">Đổi mật khẩu</button>'
+            : '<button type="button" class="btn small" data-hd="dat_lai">Đặt lại mật khẩu</button>'}${minh ? '' :
             `<button type="button" class="btn small ${n.trang_thai === 'khoa' ? '' : 'danger'}" data-hd="${n.trang_thai === 'khoa' ? 'mo' : 'khoa'}">${n.trang_thai === 'khoa' ? 'Mở khoá' : 'Khoá'}</button>`}</td></tr>`;
       }).join('') || '<tr><td colspan="7">Chưa có tài khoản.</td></tr>';
     } catch (e) { tb.innerHTML = ''; admMsg(esc(e.message), true); }
@@ -1318,14 +1321,58 @@
     catch (err) { admMsg(esc(err.message), true); }
     loadUsers();
   });
+  // ---- Hộp hiện mật khẩu tạm ----
+  // Mật khẩu tạm chỉ hiện một lần, nên hộp này đứng yên đến khi người dùng đánh dấu "đã lưu" rồi bấm Đóng:
+  // không đóng bằng phím Esc, không có thao tác nào khác chen vào trong lúc hộp đang mở.
+  let tempPwResolve = null;
+  function showTempPassword(accountName, tempPassword, kind) {
+    $('tp-title').textContent = kind === 'new' ? 'Đã tạo tài khoản mới' : 'Đã đặt lại mật khẩu';
+    $('tp-intro').innerHTML = `Mật khẩu tạm của tài khoản <b>${esc(accountName)}</b>:`;
+    $('tp-note').textContent = 'Mật khẩu này chỉ hiện MỘT LẦN, đóng hộp này là không xem lại được. ' +
+      'Hãy chuyển cho người dùng qua kênh an toàn; người dùng phải đặt mật khẩu mới ở lần đăng nhập tới.';
+    $('tp-value').value = tempPassword;
+    $('tp-copied').textContent = '';
+    $('tp-saved').checked = false;
+    $('tp-close').disabled = true;
+    $('dlg-temppw').showModal();
+    $('tp-value').focus(); $('tp-value').select();
+    return new Promise(resolve => { tempPwResolve = resolve; });
+  }
+  /** Sao chép mật khẩu tạm vào bộ nhớ tạm (clipboard); trình duyệt cũ: chọn sẵn chữ để bấm Ctrl+C. */
+  async function copyTempPassword() {
+    const box = $('tp-value');
+    box.focus(); box.select();
+    let copied = false;
+    try { await navigator.clipboard.writeText(box.value); copied = true; }
+    catch (e) { try { copied = document.execCommand('copy'); } catch (e2) { copied = false; } }
+    $('tp-copied').textContent = copied ? '✓ Đã sao chép. Dán (Ctrl+V) vào nơi lưu trữ an toàn.' : 'Không tự sao chép được: chữ đã được chọn sẵn, hãy bấm Ctrl+C.';
+    if (copied) { $('tp-saved').checked = true; $('tp-close').disabled = false; }
+  }
+  $('tp-copy').onclick = copyTempPassword;
+  $('tp-saved').onchange = () => { $('tp-close').disabled = !$('tp-saved').checked; };
+  $('dlg-temppw').addEventListener('cancel', (e) => e.preventDefault());   // không cho đóng bằng Esc
+  $('tp-close').onclick = () => {
+    if (!$('tp-saved').checked) return;
+    $('tp-value').value = '';   // xoá khỏi trang sau khi đã lưu
+    $('dlg-temppw').close();
+    const done = tempPwResolve; tempPwResolve = null;
+    if (done) done();
+  };
+
   $('adm-users').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-hd]'); if (!b) return;
     const ten = b.closest('tr').dataset.ten, hd = b.dataset.hd;
     try {
+      if (hd === 'doi_mk') { openPassword(false); return; }
       if (hd === 'dat_lai') {
         if (!window.confirm(`Đặt lại mật khẩu cho "${ten}"? Người dùng phải đổi mật khẩu ở lần đăng nhập tới.`)) return;
-        const j = await goi('dat_lai_mat_khau', { ten });
-        admMsg(`Mật khẩu tạm của <b>${esc(j.ten)}</b>: <code>${esc(j.mat_khau_tam)}</code> — chỉ hiển thị một lần; hãy chuyển cho người dùng qua kênh an toàn.`);
+        // Gọi thẳng API (không qua goi) để lỗi phiên phát sinh sau đó không chen ngang hộp hiện mật khẩu
+        const j = await API.goi('dat_lai_mat_khau', { ten });
+        admMsg(`Đã đặt lại mật khẩu cho <b>${esc(j.ten)}</b>.`);
+        await showTempPassword(j.ten, j.mat_khau_tam, 'reset');   // chờ người dùng sao chép và bấm Đóng
+        if (user && j.ten === user.ten) {   // phòng trường hợp máy chủ cũ vẫn cho tự đặt lại: đổi mật khẩu ngay
+          $('dlg-admin').close(); openPassword(true, j.mat_khau_tam); return;
+        }
       } else {
         if (hd === 'khoa' && !window.confirm(`Khoá tài khoản "${ten}"? Phiên đang mở của tài khoản này sẽ bị chặn ngay.`)) return;
         await goi('cap_nhat_nguoi_dung', { ten, trang_thai: hd === 'khoa' ? 'khoa' : 'hoat_dong' });
@@ -1338,8 +1385,9 @@
     e.preventDefault();
     try {
       const j = await goi('tao_nguoi_dung', { ten: $('adm-ten').value.trim().toLowerCase(), ho_ten: $('adm-hoten').value.trim(), vai_tro: $('adm-vai').value });
-      admMsg(`Đã tạo tài khoản <b>${esc(j.ten)}</b>. Mật khẩu tạm: <code>${esc(j.mat_khau_tam)}</code> — chỉ hiển thị một lần; người dùng phải đổi ở lần đăng nhập đầu.`);
+      admMsg(`Đã tạo tài khoản <b>${esc(j.ten)}</b>.`);
       $('adm-ten').value = ''; $('adm-hoten').value = '';
+      await showTempPassword(j.ten, j.mat_khau_tam, 'new');   // chờ người dùng sao chép và bấm Đóng
     } catch (err) { admMsg(esc(err.message), true); }
     loadUsers();
   });
