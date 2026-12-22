@@ -548,7 +548,7 @@
         <label for="as-file">1. Chọn file DXF có hình mặt bằng ga (một hoặc nhiều ga)</label>
         <input type="file" id="as-file" accept=".dxf">
         <div class="hint">Trong AutoCAD: Save As → AutoCAD 2018 DXF. Hình ga vẽ theo toạ độ bất kỳ (toạ độ riêng hoặc VN-2000), đơn vị mét hoặc milimét.
-          Phần mềm ưu tiên các layer có tên <b>Ga</b> / <b>Station</b>, tách từng hình ga (mỗi layer một ga, hoặc theo cụm nét vẽ gần nhau), bỏ khung tên, và tìm hướng chính của hình ga (hướng ke ga, đường ray) để xoay theo hướng tuyến.</div>
+          Phần mềm chọn sẵn các layer tên <b>Ga</b>, <b>Nhà ga</b>, <b>Station</b> (không có thì layer có chữ Ga / Station trong tên), tách từng hình ga (mỗi layer một ga, hoặc theo cụm nét vẽ gần nhau), bỏ khung tên, và tìm hướng chính của hình ga (hướng ke ga, đường ray) để xoay theo hướng tuyến.</div>
         <div class="progress" id="as-progress"><div></div></div>
         <div class="hint" id="as-status"></div>
       </div>
@@ -559,7 +559,7 @@
           <input type="search" id="as-layer-filter" placeholder="Lọc tên layer…">
           <div class="layer-pick" id="as-layers"></div>
           <div class="row" style="align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
-            <button type="button" class="btn" id="as-pick-ga" title="Chỉ chọn các layer có tên Ga, Nhà ga, Station">Chọn layer tên Ga / Station</button>
+            <button type="button" class="btn" id="as-pick-ga" title="Chỉ chọn các layer tên Ga, Nhà ga, Station">Chọn layer Ga / Nhà ga / Station</button>
             <label for="as-group" class="hint" style="margin:0">Cách tách hình ga</label>
             <select id="as-group" style="width:auto;flex:0 0 auto">
               <option value="auto">Tự chọn</option>
@@ -860,12 +860,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261222c"></script>
-<script src="js/api.js?v=20261222c"></script>
-<script src="js/vn2000.js?v=20261222c"></script>
-<script src="js/dxf-convert.js?v=20261222c"></script>
-<script src="js/xlsx-writer.js?v=20261222c"></script>
-<script src="js/thong-ke.js?v=20261222c"></script>
-<script src="js/app.js?v=20261222c"></script>
+<script src="js/cau-hinh.js?v=20261222d"></script>
+<script src="js/api.js?v=20261222d"></script>
+<script src="js/vn2000.js?v=20261222d"></script>
+<script src="js/dxf-convert.js?v=20261222d"></script>
+<script src="js/xlsx-writer.js?v=20261222d"></script>
+<script src="js/thong-ke.js?v=20261222d"></script>
+<script src="js/app.js?v=20261222d"></script>
 </body>
 </html>

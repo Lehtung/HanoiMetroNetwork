@@ -1943,8 +1943,9 @@
     // Danh sách layer: luôn hiện để chọn lại; ghi chú layer Ga/Station tìm thấy
     renderLayerPicker('as-layers', 'as-layer-filter', res.layers.map(l => Object.assign({ types: {}, inBlocks: 0 }, l)), new Set(res.layers.filter(l => l.used).map(l => l.name)));
     $('as-layer-note').innerHTML = res.stationLayers.length
-      ? `Layer có tên Ga / Station: <b>${res.stationLayers.map(esc).join('</b>, <b>')}</b>.` + (layers ? '' : ' Phần mềm đã chọn sẵn các layer này.')
-      : 'Không có layer nào tên Ga / Station: phần mềm dùng mọi layer (trừ khung tên). Bỏ bớt layer không phải hình ga rồi bấm "Tách lại".';
+      ? (res.stationExact ? 'Layer tên Ga / Nhà ga / Station: ' : 'Không có layer tên đúng là Ga / Nhà ga / Station; các layer có chữ Ga / Station trong tên: ') +
+        `<b>${res.stationLayers.map(esc).join('</b>, <b>')}</b>.` + (layers ? '' : ' Phần mềm đã chọn sẵn các layer này.')
+      : 'Không có layer nào tên Ga / Nhà ga / Station: phần mềm dùng mọi layer (trừ khung tên). Bỏ bớt layer không phải hình ga rồi bấm "Tách lại".';
     $('as-pick-ga').disabled = !res.stationLayers.length;
     $('as-options').hidden = false;
     if (!n) {

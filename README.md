@@ -54,7 +54,7 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật d�
   **hình vẽ mặt bằng ga** (chọn layer, bung cả khối lồng nhau), gán tên xã, phường cho ga
   → xem trước trên bản đồ → lưu lên máy chủ. Mọi phiên bản đều được giữ lại.
 - **🚉 Đặt thêm ga từ file DXF**: chọn file DXF có một hoặc nhiều hình mặt bằng ga (toạ độ riêng hoặc VN-2000, đơn vị mét
-  hoặc milimét). Trang ưu tiên các layer tên **Ga / Station** (chọn sẵn, đổi được), tách từng hình ga: **mỗi layer một ga**
+  hoặc milimét). Trang chọn sẵn các layer tên **Ga**, **Nhà ga**, **Station** (không có thì layer có chữ Ga / Station trong tên; đổi được), tách từng hình ga: **mỗi layer một ga**
   hoặc **gom theo cụm nét vẽ** (tự chọn cách phù hợp, bỏ khung tên), hiện danh sách kèm hình thu nhỏ để chọn. Bản vẽ theo
   VN-2000 (kể cả bản vẽ tổng thể, vd layer "block ga") được tách thành từng ga và gợi ý ga có sẵn ở gần (trong 500 m).
   Đặt vào **vị trí một ga có sẵn** (thay hình mặt bằng cũ) hoặc **theo toạ độ** (VN-2000, WGS84 hoặc bấm trên bản đồ; thêm

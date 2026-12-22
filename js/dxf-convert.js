@@ -1066,6 +1066,16 @@
   const STATION_LAYER_RE = /(^|[^a-z0-9])(ga|nha ?ga|stations?)([^a-z0-9]|$)|station/i;
 
   /**
+   * Tên layer đúng là "Ga", "Nhà ga", "Station" (không phân biệt hoa thường, có dấu hay không dấu, cách viết
+   * "Nha_Ga", "NHA-GA", "NhaGa", "Stations").
+   */
+  function isStationLayerName(name) {
+    const n = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
+      .toLowerCase().replace(/[\s_\-.]+/g, ' ').trim();
+    return ['ga', 'nha ga', 'nhaga', 'station', 'stations'].includes(n);
+  }
+
+  /**
    * Gom các mảnh thành nhóm theo khoảng cách (liên kết đơn) và xử lý khung tên.
    * @param {Array} pieces  [{items, blocks, bb}]
    * @param {Array} fileBox khung bao cả file (để tính ngưỡng)
@@ -1135,11 +1145,14 @@
   function extractStationCandidates(parsed, opts) {
     opts = opts || {};
     const allLayers = summarizeLayers(parsed).filter(l => l.total > (l.types.TEXT || 0) + (l.types.MTEXT || 0) + (l.types.POINT || 0));
-    const stationLayers = allLayers.map(l => l.name).filter(n => STATION_LAYER_RE.test(n) && !FRAME_LAYER_RE.test(n));
+    // Layer chọn sẵn: ưu tiên layer tên ĐÚNG là "Ga", "Nhà ga", "Station"; không có thì layer có chữ Ga/Station trong tên
+    const exactStation = allLayers.map(l => l.name).filter(isStationLayerName);
+    const stationLayers = exactStation.length ? exactStation
+      : allLayers.map(l => l.name).filter(n => STATION_LAYER_RE.test(n) && !FRAME_LAYER_RE.test(n));
     const useLayers = opts.layers ? new Set(opts.layers)
       : new Set(stationLayers.length ? stationLayers : allLayers.map(l => l.name).filter(n => !FRAME_LAYER_RE.test(n)));
     const fileScale = INSUNITS_TO_M[parsed.insunits] || null;
-    const empty = { insunits: parsed.insunits ?? null, unitScale: fileScale || 1, unitFromFile: !!fileScale, stationLayers, byLayer: false,
+    const empty = { insunits: parsed.insunits ?? null, unitScale: fileScale || 1, unitFromFile: !!fileScale, stationLayers, stationExact: exactStation.length > 0, byLayer: false,
       layers: allLayers.map(l => Object.assign({}, l, { used: useLayers.has(l.name) })), candidates: [] };
 
     // ---- 1. Khung bao toàn file (bước cung thô) để chọn bước chia cung ----
@@ -1241,7 +1254,7 @@
 
   const api = {
     decodeDxfBuffer, parseDxf, summarizeLayers, convertMain, convertOverlay, normalizeGeojson, kmlToGeojson,
-    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, extractStationCandidates, dominantAngle, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
+    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, extractStationCandidates, dominantAngle, isStationLayerName, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DxfConvert = api;
