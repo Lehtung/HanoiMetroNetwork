@@ -665,6 +665,9 @@
   // ======================================================================
   const LABEL_MIN_ZOOM = 13;
   const PLAN_MIN_ZOOM = 14;
+  // Ranh giới GPMB của ga (layer có chữ "GPMB", vd "!!! Ranh GPMB", "RANH GIOI GPMB GA"): luôn vẽ đường màu đỏ
+  const GPMB_COLOR = '#e3000f';
+  const isGpmbLayer = (layer) => /gpmb/i.test(String(layer || ''));
   let mainData = null;          // GeoJSON đang hiển thị
   // Bản đồ rỗng: dùng khi máy chủ chưa có bản đồ chính (dữ liệu không còn để trên GitHub)
   const EMPTY_MAIN = { type: 'FeatureCollection', metadata: { lines: [] }, features: [] };
@@ -728,10 +731,14 @@
       } else if (p.kind === 'station_plan') {
         // Hình vẽ mặt bằng ga (khung ga, ranh giới ga...) lấy từ bản vẽ DXF
         const c = f.geometry.coordinates;
+        const gpmb = isGpmbLayer(p.layer);
+        // Ranh GPMB: đường đỏ, không tô; các nét khác: màu tuyến, khung kín tô nhạt
+        const style = gpmb ? { renderer: canvasRenderer, color: GPMB_COLOR, weight: 2.5, fill: false }
+          : { renderer: canvasRenderer, color: ln.color, weight: 1.5, fillColor: ln.color, fillOpacity: 0.18 };
         const shape = f.geometry.type === 'Polygon'
-          ? L.polygon(c[0].map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: ln.color, weight: 1.5, fillColor: ln.color, fillOpacity: 0.18 })
-          : L.polyline(c.map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: ln.color, weight: 1.5 });
-        shape.bindPopup(`<b>Mặt bằng ga ${esc(p.station || '')}</b><br>${esc(ln.name)}<br><span class="sub">Layer: ${esc(p.layer)}${p.block ? ' · Khối: ' + esc(p.block) : ''}</span>`);
+          ? L.polygon(c[0].map(q => [q[1], q[0]]), style)
+          : L.polyline(c.map(q => [q[1], q[0]]), style);
+        shape.bindPopup(`<b>${gpmb ? 'Ranh giới GPMB ga' : 'Mặt bằng ga'} ${esc(p.station || '')}</b><br>${esc(ln.name)}<br><span class="sub">Layer: ${esc(p.layer)}${p.block ? ' · Khối: ' + esc(p.block) : ''}</span>`);
         shape.addTo(g.plans);
         g.planCount++;
       }
@@ -2150,7 +2157,11 @@
   /** Vẽ lại các ga đã đặt (nét mảnh) và ga đang đặt (nét đậm, chấm kéo thả, mũi tên hướng tuyến). */
   function drawPlacement() {
     placeLayer.clearLayers();
-    const shape = (g, style) => g.kind === 'ring' ? L.polygon(g.latlngs, Object.assign({ fillOpacity: 0.12 }, style)) : L.polyline(g.latlngs, style);
+    // Nét trên layer GPMB: đường đỏ, không tô (như trên bản đồ chính)
+    const shape = (g, style) => {
+      const st = isGpmbLayer(g.layer) ? Object.assign({}, style, { color: GPMB_COLOR, fill: false, weight: style.weight + 0.5 }) : style;
+      return g.kind === 'ring' ? L.polygon(g.latlngs, Object.assign({ fillOpacity: 0.12 }, st)) : L.polyline(g.latlngs, st);
+    };
     placedStations.forEach(pl => {
       const col = lineColor(pl.line);
       placementGeometry(pl).forEach(g => shape(g, { renderer: canvasRenderer, color: col, weight: 1, fillColor: col, interactive: false }).addTo(placeLayer));
@@ -2908,6 +2919,7 @@
     lines.forEach(ln => {
       out += `<Style id="s${ln.id}"><LineStyle><color>${kc(ln.color)}</color><width>4</width></LineStyle><PolyStyle><color>66${kc(ln.color).slice(2)}</color></PolyStyle><IconStyle><color>${kc(ln.color)}</color></IconStyle></Style>`;
     });
+    out += `<Style id="sGPMB"><LineStyle><color>${kc(GPMB_COLOR)}</color><width>2.5</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>`;
     lines.forEach(ln => {
       if (!isVisible(ln.id)) return;
       out += `<Folder><name>${x(ln.name)}</name>`;
@@ -2922,7 +2934,9 @@
           const geom = g.type === 'Polygon'
             ? `<Polygon><outerBoundaryIs><LinearRing><coordinates>${g.coordinates[0].map(coord).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon>`
             : `<LineString><coordinates>${g.coordinates.map(coord).join(' ')}</coordinates></LineString>`;
-          out += `<Placemark><name>Mặt bằng ga ${x(p.station || '')}</name><styleUrl>#s${ln.id}</styleUrl>${geom}</Placemark>`;
+          out += isGpmbLayer(p.layer)
+            ? `<Placemark><name>Ranh giới GPMB ga ${x(p.station || '')}</name><styleUrl>#sGPMB</styleUrl>${geom}</Placemark>`
+            : `<Placemark><name>Mặt bằng ga ${x(p.station || '')}</name><styleUrl>#s${ln.id}</styleUrl>${geom}</Placemark>`;
         }
       });
       out += '</Folder>';

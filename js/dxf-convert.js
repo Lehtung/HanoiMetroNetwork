@@ -511,7 +511,8 @@
   }
 
   /** Layer chứa hình vẽ mặt bằng ga trong bản vẽ tổng hợp (khung ga đặt trên tuyến). */
-  const DEFAULT_STATION_LAYERS = ['block ga', 'GA T10', '!!! Nha Ga'];
+  // Hình ga mặc định: khung ga và ranh giới GPMB ga (vẽ màu đỏ trên bản đồ)
+  const DEFAULT_STATION_LAYERS = ['block ga', 'GA T10', '!!! Nha Ga', '!!! Ranh GPMB', 'RANH GIOI GPMB GA'];
   const PLAN_NEAR_M = 400;        // hình vẽ cách ga gần nhất quá 400 m thì không gắn vào ga nào
   const PLAN_MAX_ITEMS = 60000;   // giới hạn số nét để bản đồ không quá nặng
   // Hình vẽ mặt bằng depot: mặc định layer "Depots" (hoặc "Depot"), kể cả nét trong khối
@@ -1254,7 +1255,7 @@
 
   const api = {
     decodeDxfBuffer, parseDxf, summarizeLayers, convertMain, convertOverlay, normalizeGeojson, kmlToGeojson,
-    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, extractStationCandidates, dominantAngle, isStationLayerName, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
+    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, extractStationCandidates, dominantAngle, isStationLayerName, extractStationPlans, makeProjector, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DxfConvert = api;

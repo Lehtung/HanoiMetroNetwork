@@ -336,7 +336,7 @@
         <label class="opt"><input type="checkbox" id="opt-stations" checked> Nhà ga</label>
         <label class="opt"><input type="checkbox" id="opt-labels" checked> Mã ga (khi phóng to)</label>
         <label class="opt"><input type="checkbox" id="opt-ovlabels" checked> Chữ của lớp phụ (khi phóng to)</label>
-        <label class="opt"><input type="checkbox" id="opt-plans" checked> Hình vẽ mặt bằng ga (khi phóng to)</label>
+        <label class="opt"><input type="checkbox" id="opt-plans" checked> Hình vẽ mặt bằng ga (khi phóng to) <span class="sub">· <span style="color:#e3000f;font-weight:600">━</span> ranh GPMB</span></label>
         <label class="opt"><input type="checkbox" id="opt-depotplans" checked> Mặt bằng depot từ bản vẽ <span class="sub">(<span id="depotplan-count">bản đồ chưa có</span>)</span></label>
         <label class="opt"><input type="checkbox" id="opt-depots" checked> Depot
           <span class="sub">(<span style="color:#ea580c">●</span> cả hai PA · <span style="color:#7c3aed">●</span> QH đã duyệt · <span style="color:#0d9488">●</span> PA điều chỉnh)</span></label>
@@ -658,7 +658,7 @@
             <button type="button" class="btn" id="main-plan-pick-suggest" hidden>✓ Chọn các layer gợi ý</button>
           </div>
           <div class="hint" id="main-plan-suggest-info"></div>
-          <div class="hint">Nét trên các layer này (kể cả nét nằm trong khối/block) được gắn vào ga gần nhất trong 400 m. Mặc định: block ga, GA T10, !!! Nha Ga (khung ga). Chọn thêm layer mặt bằng chi tiết sẽ làm bản đồ nặng hơn.</div>
+          <div class="hint">Nét trên các layer này (kể cả nét nằm trong khối/block) được gắn vào ga gần nhất trong 400 m. Mặc định: block ga, GA T10, !!! Nha Ga (khung ga), !!! Ranh GPMB, RANH GIOI GPMB GA (ranh giới GPMB ga, vẽ màu đỏ). Nét trên mọi layer có chữ "GPMB" đều vẽ màu đỏ. Chọn thêm layer mặt bằng chi tiết sẽ làm bản đồ nặng hơn.</div>
         </div>
         <div class="field">
           <label>4. Layer hình vẽ mặt bằng depot</label>
@@ -860,12 +860,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261222d"></script>
-<script src="js/api.js?v=20261222d"></script>
-<script src="js/vn2000.js?v=20261222d"></script>
-<script src="js/dxf-convert.js?v=20261222d"></script>
-<script src="js/xlsx-writer.js?v=20261222d"></script>
-<script src="js/thong-ke.js?v=20261222d"></script>
-<script src="js/app.js?v=20261222d"></script>
+<script src="js/cau-hinh.js?v=20261222e"></script>
+<script src="js/api.js?v=20261222e"></script>
+<script src="js/vn2000.js?v=20261222e"></script>
+<script src="js/dxf-convert.js?v=20261222e"></script>
+<script src="js/xlsx-writer.js?v=20261222e"></script>
+<script src="js/thong-ke.js?v=20261222e"></script>
+<script src="js/app.js?v=20261222e"></script>
 </body>
 </html>
