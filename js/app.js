@@ -714,6 +714,15 @@
         } else {
           pl.bindPopup(`<b>${esc(ln.name)}</b><br>Đoạn chưa có tim tuyến trong bản vẽ (nối thẳng giữa hai ga).`);
         }
+      } else if (p.kind === 'spur') {
+        // Đoạn tim tuyến ngoài các ga (đường vào depot, đoạn quay đầu sau ga đầu/cuối): cùng màu tuyến, nét mảnh hơn.
+        // Không cộng vào chiều dài tuyến.
+        const latlngs = f.geometry.coordinates.map(c => [c[1], c[0]]);
+        L.polyline(latlngs, { color: '#fff', weight: 5, opacity: 0.9, interactive: false }).addTo(g.track);
+        const pl = L.polyline(latlngs, { color: ln.color, weight: 3, opacity: 0.95 }).addTo(g.track);
+        pl.bindPopup(`<b>${esc(ln.name)}</b> – đoạn ngoài ga<br>Đường vào depot hoặc đoạn quay đầu, theo tim tuyến trong bản vẽ<br>Chiều dài: ${(Number(p.length_km) || 0).toFixed(2)} km`);
+        pl.on('mouseover', () => pl.setStyle({ weight: 6 }));
+        pl.on('mouseout', () => pl.setStyle({ weight: 3 }));
       } else if (p.kind === 'station') {
         const ll = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
         const m = L.circleMarker(ll, { radius: 5, color: ln.color, weight: 2.5, fillColor: '#fff', fillOpacity: 1 });
@@ -1774,7 +1783,8 @@
       const md = r.data.metadata;
       $('main-result').hidden = false;
       $('main-result').innerHTML = `<table class="sum"><tr><th>Tuyến</th><th style="text-align:right">Chiều dài</th><th style="text-align:right">Số ga</th><th style="text-align:right">Nét hình ga</th></tr>` +
-        md.summary.map(s => `<tr><td>${esc(s.name)}</td><td class="n">${s.km.toFixed(1)} km</td><td class="n">${s.stations}</td><td class="n">${s.plans || 0}</td></tr>`).join('') + '</table>' +
+        md.summary.map(s => `<tr><td>${esc(s.name)}${s.spurs ? `<span class="sub"> · ${s.spurs} đoạn ngoài ga</span>` : ''}</td><td class="n">${s.km.toFixed(1)} km</td><td class="n">${s.stations}</td><td class="n">${s.plans || 0}</td></tr>`).join('') + '</table>' +
+        `<div class="sub" style="margin-top:4px">Đoạn ngoài ga = tim tuyến đi quá ga đầu/cuối hoặc rẽ khỏi tuyến (đường vào depot, đoạn quay đầu), vẽ nét mảnh cùng màu tuyến.</div>` +
         `<div class="sub" style="margin-top:4px">Nét hình vẽ depot: <b>${(md.depotPlans || 0).toLocaleString('vi-VN')}</b>${md.depotPlans ? ' (bật "Mặt bằng depot" ở mục Hiển thị; gõ "depot" vào ô tìm để phóng tới)' : ''}</div>` +
         (md.warnings.length ? `<div class="warn"><b>Lưu ý:</b><br>${md.warnings.map(esc).join('<br>')}</div>` : '');
       // Giữ ranh giới xã, phường và depot theo hồ sơ tuyến của bản đồ đang dùng (không có trong DXF)
@@ -2980,6 +2990,9 @@
         if (p.kind === 'line' || p.kind === 'gap') {
           out += `<Placemark><name>${x(ln.name)}${p.branch ? ' (nhánh)' : ''}</name><styleUrl>#s${ln.id}</styleUrl><MultiGeometry>` +
             g.coordinates.map(ls => `<LineString><tessellate>1</tessellate><coordinates>${ls.map(coord).join(' ')}</coordinates></LineString>`).join('') + '</MultiGeometry></Placemark>';
+        } else if (p.kind === 'spur') {
+          out += `<Placemark><name>${x(ln.name)} – đoạn ngoài ga (vào depot / quay đầu)</name><styleUrl>#s${ln.id}</styleUrl>` +
+            `<LineString><tessellate>1</tessellate><coordinates>${g.coordinates.map(coord).join(' ')}</coordinates></LineString></Placemark>`;
         } else if (p.kind === 'station') {
           out += `<Placemark><name>${x(p.code)}</name><description>${x(ln.name)}${p.ward ? ' – ' + x(p.ward) : ''}</description><styleUrl>#s${ln.id}</styleUrl><Point><coordinates>${coord(g.coordinates)}</coordinates></Point></Placemark>`;
         } else if (p.kind === 'station_plan') {

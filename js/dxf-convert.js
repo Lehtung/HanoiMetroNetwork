@@ -786,22 +786,26 @@
       const chain = [v];
       for (let j = backs.length - 1; j >= 0; j--) { v = backs[j].get(v); chain.push(v); }
       chain.reverse();
-      const pts = [];
+      const pts = [], nodes = [];
       for (let j = 1; j < chain.length; j++) {
-        const seg = paths.get(j + ':' + chain[j - 1] + ':' + chain[j]).map(i => [xs[i], ys[i]]);
+        const segNodes = paths.get(j + ':' + chain[j - 1] + ':' + chain[j]);
+        nodes.push(...segNodes);
+        const seg = segNodes.map(i => [xs[i], ys[i]]);
         for (let q = pts.length ? 1 : 0; q < seg.length; q++) pts.push(seg[q]);
       }
-      return { chain, pts, n: chain.length };
+      if (!nodes.length) nodes.push(chain[0]);
+      return { chain, pts, nodes, n: chain.length };
     }
 
     function route(stas) {
       const cands = stas.map(n => candidates(labels[n]));
-      const snapped = [], segs = [], gaps = [], used = [];
+      const snapped = [], segs = [], gaps = [], used = [], nodes = [];
       let k = 0;
       while (k < stas.length) {
         if (!cands[k].length) { warnings.push(`Ga ${stas[k]}: không có tim tuyến trong ${SNAP_R} m, bỏ qua.`); k++; continue; }
         const r = viterbiBlock(stas.slice(k), cands.slice(k));
         r.chain.forEach((i, j) => { snapped.push([xs[i], ys[i]]); used.push(stas[k + j]); });
+        nodes.push(...r.nodes);
         if (r.pts.length > 1) segs.push(removeJogs(r.pts));   // bỏ bậc nhảy ngang giữa các bản tim tuyến
         k += r.n;
         if (k < stas.length && cands[k].length) {
@@ -810,13 +814,85 @@
         }
       }
       const gapLines = gaps.filter(i => i + 1 < snapped.length).map(i => [snapped[i], snapped[i + 1]]);
-      return { stas: used, snapped, segs, gapLines };
+      return { stas: used, snapped, segs, gapLines, nodes };
+    }
+
+    /**
+     * 3.6 Đoạn tim tuyến nhánh ngoài các ga: đường vào depot, đoạn quay đầu sau ga đầu/cuối…
+     * Dò tuyến ở trên chỉ lấy tim tuyến NẰM GIỮA hai ga, nên đoạn đi quá ga cuối (vd từ S8.09 vào depot) bị bỏ.
+     * Cách tìm: vùng "đã dùng" = các nút trong 25 m quanh tim tuyến đã vẽ (kể cả các bản tim tuyến song song).
+     * Phần mạng tim tuyến còn lại chia thành các cụm liền nhau; cụm nào chỉ chạm vùng đã dùng ở MỘT chỗ
+     * (các điểm chạm cách nhau không quá 300 m), không xa quá 5 km tính từ chỗ chạm, là một đoạn nhánh:
+     * vẽ từ chỗ chạm đến điểm xa nhất của cụm, cùng màu tuyến đã chạm.
+     * @param {Map} routeLine  nút tim tuyến đã vẽ -> mã tuyến
+     */
+    function findSpurs(routeLine) {
+      const NEAR = 25, MAX_SPAN = 300, MAX_LEN = 5000, MIN_LEN = 200, MAX_NODES = 6000;
+      const nearLine = new Map();   // nút trong vùng đã dùng -> [mã tuyến, nút tim tuyến gần nhất]
+      for (const [n, line] of routeLine) {
+        for (const j of grid.within(xs[n], ys[n], NEAR)) {
+          const cur = nearLine.get(j), d = dist(n, j);
+          if (!cur || d < cur[2]) nearLine.set(j, [line, n, d]);
+        }
+      }
+      const seen = new Uint8Array(xs.length);
+      const spurs = [];
+      for (const [start] of nearLine) {
+        const a = adj[start];
+        for (let k = 0; k < a.length; k += 2) {
+          const v0 = a[k];
+          if (nearLine.has(v0) || seen[v0]) continue;
+          // Gom cụm liền nhau ngoài vùng đã dùng, ghi lại các chỗ chạm vùng đã dùng
+          const comp = [], touch = [];
+          const stack = [v0]; seen[v0] = 1;
+          let tooBig = false;
+          while (stack.length) {
+            const u = stack.pop(); comp.push(u);
+            if (comp.length > MAX_NODES) { tooBig = true; }
+            const au = adj[u];
+            for (let q = 0; q < au.length; q += 2) {
+              const w = au[q];
+              if (nearLine.has(w)) { touch.push([w, u, au[q + 1]]); continue; }
+              if (!seen[w]) { seen[w] = 1; stack.push(w); }
+            }
+          }
+          if (tooBig || !touch.length) continue;
+          // Chỉ chạm ở một chỗ
+          let span = 0;
+          for (const [w1] of touch) for (const [w2] of touch) span = Math.max(span, dist(w1, w2));
+          if (span > MAX_SPAN) continue;
+          // Đường ngắn nhất từ chỗ chạm tới mọi nút của cụm; điểm xa nhất là cuối đoạn nhánh
+          const inComp = new Set(comp), dmap = new Map(), prev = new Map(), h = new Heap();
+          touch.forEach(([w, u, wt]) => { if (!dmap.has(u) || wt < dmap.get(u)) { dmap.set(u, wt); prev.set(u, w); h.push(wt, u); } });
+          while (h.size) {
+            const [d, u] = h.pop();
+            if (d > dmap.get(u)) continue;
+            const au = adj[u];
+            for (let q = 0; q < au.length; q += 2) {
+              const w = au[q]; if (!inComp.has(w)) continue;
+              const nd = d + au[q + 1];
+              if (!dmap.has(w) || nd < dmap.get(w)) { dmap.set(w, nd); prev.set(w, u); h.push(nd, w); }
+            }
+          }
+          let far = -1, farD = -1;
+          for (const [u, d] of dmap) if (d > farD) { farD = d; far = u; }
+          if (far < 0 || farD < MIN_LEN || farD > MAX_LEN) continue;
+          const path = [far];
+          while (!nearLine.has(path[path.length - 1])) path.push(prev.get(path[path.length - 1]));
+          const attach = path[path.length - 1], [line, routeNode] = nearLine.get(attach);
+          const pts = path.reverse().map(i => [xs[i], ys[i]]);
+          pts.unshift([xs[routeNode], ys[routeNode]]);   // nối đúng vào tim tuyến đã vẽ
+          spurs.push({ line, pts: removeJogs(pts), length: farD });
+        }
+      }
+      return spurs;
     }
 
     // ---- 3.5 Từng tuyến ----
     const features = [], summary = [];
     const allCodes = Object.keys(labels);
     const claimed = new Set();
+    const routeLine = new Map();   // nút tim tuyến đã vẽ -> mã tuyến (để tìm đoạn nhánh, mục 3.6)
     lineDefs.forEach((ln, li) => {
       report('Dò hướng ' + ln.name, 0.35 + 0.6 * li / lineDefs.length);
       const seen = new Set();
@@ -840,6 +916,7 @@
         }
         if (bi === 0) mainOrder = ord;
         const r = route(ord);
+        r.nodes.forEach(n => { if (!routeLine.has(n)) routeLine.set(n, ln.id); });
         const km = r.segs.reduce((s, p) => s + pathLength(p), 0) / 1000;
         lineKm += km;
         features.push({
@@ -868,6 +945,18 @@
     allCodes.filter(c => !claimed.has(c) && candidates(labels[c]).length)
       .forEach(c => warnings.push(`Nhãn ${c} không thuộc tuyến nào trong cấu hình, bỏ qua.`));
 
+    // ---- 3.6 Đoạn nhánh ngoài ga (đường vào depot, đoạn quay đầu) ----
+    report('Tìm đường vào depot, đoạn quay đầu', 0.96);
+    findSpurs(routeLine).forEach(sp => {
+      const ln = lineDefs.find(l => l.id === sp.line);
+      features.push({
+        type: 'Feature',
+        properties: { kind: 'spur', line: sp.line, color: ln ? ln.color : '', length_km: Math.round(sp.length / 10) / 100 },
+        geometry: { type: 'LineString', coordinates: simplify(sp.pts, 1.0).map(proj) }
+      });
+      const s = summary.find(x => x.id === sp.line); if (s) s.spurs = (s.spurs || 0) + 1;
+    });
+
       return { features, summary };
     }
     const routeKey = JSON.stringify([[...alignLayers].sort(), opts.lon0 || 105.0, lineDefs.map(l => [l.id, l.color, l.branches])]);
@@ -881,11 +970,11 @@
       routeCache = { parsed, key: routeKey, features: JSON.stringify(features), summary: JSON.stringify(summary), warnings: warnings.slice() };
     }
 
-    // ---- 3.6 Hình vẽ mặt bằng ga ----
+    // ---- 3.7 Hình vẽ mặt bằng ga ----
     const planCount = extractStationPlans(parsed, opts.stationLayers || DEFAULT_STATION_LAYERS, features, proj, warnings);
     summary.forEach(s => { s.plans = planCount[s.id] || 0; });
 
-    // ---- 3.7 Hình vẽ mặt bằng depot ----
+    // ---- 3.8 Hình vẽ mặt bằng depot ----
     const depotLayers = opts.depotLayers || DEFAULT_DEPOT_LAYERS;
     const depotPlanCount = depotLayers.length ? extractDepotPlans(parsed, depotLayers, features, proj, warnings) : 0;
 
