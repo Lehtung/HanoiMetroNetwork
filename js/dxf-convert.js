@@ -37,6 +37,7 @@
     const blocks = {};
     let section = null, cur = null;
     let blockName = null, blockEnts = null;   // khối đang đọc trong mục BLOCKS
+    let headerVar = null, insunits = null;     // biến $INSUNITS (đơn vị bản vẽ) trong mục HEADER
     const n = lines.length - 1;
     const flush = () => {
       if (!cur) return;
@@ -71,6 +72,11 @@
         continue;
       }
       if (section === '?' && code === 2) { section = val.trim(); continue; }
+      if (section === 'HEADER') {
+        if (code === 9) headerVar = val.trim();
+        else if (code === 70 && headerVar === '$INSUNITS') insunits = parseInt(val, 10);
+        continue;
+      }
       if (cur) {
         if (code === 8) cur.layer = val.trim();
         cur.g.push(code, val);
@@ -79,7 +85,7 @@
     }
     flush();
     Object.values(blocks).forEach(b => { delete b.rawEntities; });
-    return { entities: mergeOldPolylines(entities), layers, blocks };
+    return { entities: mergeOldPolylines(entities), layers, blocks, insunits };
   }
 
   /** POLYLINE + VERTEX... + SEQEND (kiểu cũ) -> một entity POLYLINE có danh sách đỉnh. */
@@ -973,6 +979,197 @@
     return { type: 'FeatureCollection', features };
   }
 
+  // ======================================================================
+  // 6. TÁCH MẶT BẰNG GA TỪ FILE DXF RIÊNG (đặt thêm ga vào tuyến)
+  // ======================================================================
+  // File DXF có thể chứa một hoặc nhiều hình mặt bằng ga, vẽ theo toạ độ bất kỳ (toạ độ cục bộ hoặc VN-2000),
+  // đơn vị mét hoặc milimét. Các bước:
+  //   1. Mỗi đối tượng cấp ngoài cùng (kể cả khối INSERT, bung hết bên trong) là một "mảnh", có khung bao.
+  //   2. Mảnh rất lớn bao quanh nhiều mảnh khác (khung tên, khung bản vẽ) không dùng để nối nhóm.
+  //   3. Gom các mảnh gần nhau thành nhóm (liên kết đơn): hai nhóm cách nhau ít hơn 15% kích thước nhóm lớn
+  //      hơn thì nhập làm một. Mỗi nhóm đủ lớn là một ga.
+  //   4. Mỗi ga: hướng chính (hướng có tổng chiều dài nét lớn nhất, thường là hướng ke ga, đường ray),
+  //      tâm (tâm khung bao theo hướng chính), dài, rộng; tên lấy từ chữ trong nhóm (mã ga Sx.yy, "Ga ...")
+  //      hoặc tên khối.
+
+  /** Hệ số đổi đơn vị bản vẽ ($INSUNITS) sang mét; null nếu không rõ. */
+  const INSUNITS_TO_M = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1, 14: 0.1 };
+  const STATION_MAX_ITEMS = 150000;    // tổng số nét tối đa của tất cả các ga trong file
+  const FRAME_LAYER_RE = /khung|frame|border|title|tieu.?de|defpoints|viewport/i;
+
+  /** Khung bao của một danh sách điểm: [minx, miny, maxx, maxy]. */
+  function bboxOf(pts, bb) {
+    bb = bb || [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of pts) {
+      if (p[0] < bb[0]) bb[0] = p[0]; if (p[1] < bb[1]) bb[1] = p[1];
+      if (p[0] > bb[2]) bb[2] = p[0]; if (p[1] > bb[3]) bb[3] = p[1];
+    }
+    return bb;
+  }
+  const bboxGap = (a, b) => Math.hypot(Math.max(0, a[0] - b[2], b[0] - a[2]), Math.max(0, a[1] - b[3], b[1] - a[3]));
+  const bboxSize = (b) => Math.max(b[2] - b[0], b[3] - b[1]);
+  const bboxMerge = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+
+  /**
+   * Hướng chính của hình vẽ (độ, 0–180, đo từ trục X ngược chiều kim đồng hồ): hướng có tổng chiều dài
+   * đoạn thẳng lớn nhất (biểu đồ tần suất 1°, làm trơn ±2°).
+   */
+  function dominantAngle(items) {
+    const hist = new Float64Array(180);
+    // Tổng véc-tơ góc nhân đôi (cos 2a, sin 2a) theo từng ô 1°: để tính trung bình góc chính xác, kể cả quanh 0°/180°
+    const vc = new Float64Array(180), vs = new Float64Array(180);
+    for (const it of items) {
+      const pts = it.pts;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1];
+        const L = Math.hypot(dx, dy); if (!L) continue;
+        let a = Math.atan2(dy, dx); if (a < 0) a += Math.PI; if (a >= Math.PI) a -= Math.PI;
+        const bin = Math.min(179, Math.floor(a * 180 / Math.PI));
+        hist[bin] += L; vc[bin] += L * Math.cos(2 * a); vs[bin] += L * Math.sin(2 * a);
+      }
+    }
+    let best = 0, bestV = -1;
+    for (let a = 0; a < 180; a++) {
+      let v = 0; for (let k = -2; k <= 2; k++) v += hist[(a + k + 180) % 180];
+      if (v > bestV) { bestV = v; best = a; }
+    }
+    // Tinh chỉnh: trung bình (theo véc-tơ góc nhân đôi) các đoạn trong ±2° quanh ô tìm được
+    let c = 0, s = 0;
+    for (let k = -2; k <= 2; k++) { const b = (best + k + 180) % 180; c += vc[b]; s += vs[b]; }
+    if (!c && !s) return best;
+    let deg = Math.atan2(s, c) / 2 * 180 / Math.PI;
+    return (deg % 180 + 180) % 180;
+  }
+
+  /** Kích thước và tâm theo hướng chính: {cx, cy, length, width} (đơn vị bản vẽ). */
+  function orientedBox(items, angleDeg) {
+    const a = angleDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const it of items) for (const p of it.pts) {
+      const u = p[0] * c + p[1] * s, v = -p[0] * s + p[1] * c;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+    return { cx: um * c - vm * s, cy: um * s + vm * c, length: u1 - u0, width: v1 - v0 };
+  }
+
+  /** Tên ga từ các chữ trong nhóm: ưu tiên mã ga (S2.24A), rồi chữ bắt đầu bằng "Ga", rồi tên khối. */
+  function guessStationName(texts, blocks) {
+    const clean = texts.map(t => String(t || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const code = clean.map(t => (t.match(/\bS(?:1|2|8|8B|10|14)\.\d+[A-Z]?\b/) || [])[0]).find(Boolean);
+    const ga = clean.filter(t => /^ga\s+\S/i.test(t) && t.length <= 60).sort((a, b) => b.length - a.length)[0];
+    const blk = blocks.filter(b => b && !/^\*/.test(b))[0];
+    return { code: code || '', name: ga || (blk ? 'Khối ' + blk : '') };
+  }
+
+  /**
+   * Tách các hình mặt bằng ga trong file DXF đã đọc.
+   * @param {object} parsed  kết quả parseDxf
+   * @param {object} [opts]  {layers: danh sách layer dùng (bỏ trống = tự chọn: bỏ layer khung tên, Defpoints)}
+   * @returns {{insunits, unitScale, layers, candidates}} candidates: [{id, name, code, items, count, angle,
+   *          cx, cy, length, width, bbox}] — toạ độ theo đơn vị bản vẽ; items: [{kind:'line'|'ring', pts, layer}]
+   */
+  function extractStationCandidates(parsed, opts) {
+    opts = opts || {};
+    const allLayers = summarizeLayers(parsed).filter(l => l.total > (l.types.TEXT || 0) + (l.types.MTEXT || 0) + (l.types.POINT || 0));
+    const useLayers = opts.layers ? new Set(opts.layers) : new Set(allLayers.map(l => l.name).filter(n => !FRAME_LAYER_RE.test(n)));
+    const fileScale = INSUNITS_TO_M[parsed.insunits] || null;
+
+    // ---- 1. Khung bao toàn file (bước cung thô) để đoán đơn vị và chọn bước chia cung ----
+    let all = null;
+    forEachGeometry(parsed, (g) => { if (g.kind !== 'point') all = bboxOf(g.pts, all); }, { step: 1e9, layerFilter: l => useLayers.has(l) });
+    if (!all) return { insunits: parsed.insunits ?? null, unitScale: fileScale || 1, layers: allLayers, candidates: [] };
+
+    // ---- 2. Các mảnh: mỗi đối tượng cấp ngoài cùng ----
+    const pieces = [];
+    let total = 0, cut = false;
+    const step = Math.max(bboxSize(all) / 20000, 1e-6);   // cung chia nhỏ khoảng 1/20000 kích thước file
+    for (const e of parsed.entities) {
+      const piece = { items: [], texts: [], blocks: e.type === 'INSERT' ? [get(e, 2)] : [], bb: null };
+      forEachGeometry({ entities: [e], blocks: parsed.blocks }, (g) => {
+        if (g.kind === 'point') { if (g.text && g.type !== 'INSERT') piece.texts.push(g.text); return; }
+        if (!useLayers.has(g.layer)) return;
+        if (total >= STATION_MAX_ITEMS) { cut = true; return; }
+        piece.items.push({ kind: g.kind, pts: simplify(g.pts, step / 4), layer: g.layer });
+        piece.bb = bboxOf(g.pts, piece.bb); total++;
+      }, { step });
+      if (piece.bb || piece.texts.length) {
+        if (!piece.bb) { // chữ: khung bao là điểm đặt chữ
+          const pt = geometry(e, step); piece.bb = pt ? bboxOf(pt.pts) : null;
+          if (!piece.bb) continue;
+        }
+        pieces.push(piece);
+      }
+    }
+
+    // ---- 3. Khung tên / khung bản vẽ: mảnh chiếm > 25% diện tích file và bao tâm của >= 3 mảnh khác ----
+    const area = (b) => (b[2] - b[0]) * (b[3] - b[1]);
+    const allArea = Math.max(area(all), 1e-9);
+    const centers = pieces.map(p => [(p.bb[0] + p.bb[2]) / 2, (p.bb[1] + p.bb[3]) / 2]);
+    // Chỉ xét mảnh có đường khép kín gần như lấp đầy khung bao (khung chữ nhật đặt thẳng); đường thẳng chéo
+    // (vd đường ray xiên) có khung bao lớn nhưng không phải khung bản vẽ.
+    const ringArea = (pts) => { let a = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]); return Math.abs(a / 2); };
+    pieces.forEach((p, i) => {
+      if (!p.items.length || area(p.bb) < 0.25 * allArea) return;
+      const fillRatio = Math.max(0, ...p.items.filter(it => it.kind === 'ring').map(it => ringArea(it.pts))) / Math.max(area(p.bb), 1e-9);
+      if (fillRatio < 0.8) return;
+      let inside = 0;
+      centers.forEach((c, j) => { if (j !== i && c[0] > p.bb[0] && c[0] < p.bb[2] && c[1] > p.bb[1] && c[1] < p.bb[3]) inside++; });
+      p.container = inside >= 3;
+    });
+
+    // ---- 4. Gom nhóm liên kết đơn ----
+    const linkers = pieces.filter(p => !p.container);
+    let groups = linkers.map(p => ({ pieces: [p], bb: p.bb.slice() }));
+    // Vòng 1: nối các mảnh chạm nhau hoặc rất gần (0,5% kích thước file)
+    // Vòng 2: nối các nhóm cách nhau < 15% kích thước nhóm lớn hơn. Lặp đến khi không đổi.
+    const passes = [() => bboxSize(all) * 0.005, (a, b) => 0.15 * Math.max(bboxSize(a.bb), bboxSize(b.bb))];
+    for (const thr of passes) {
+      let changed = true, guard = 0;
+      while (changed && guard++ < 50) {
+        changed = false;
+        groups.sort((a, b) => a.bb[0] - b.bb[0]);
+        const out = [];
+        for (const g of groups) {
+          let merged = false;
+          for (const h of out) {
+            if (bboxGap(g.bb, h.bb) <= thr(g, h)) { h.pieces.push(...g.pieces); h.bb = bboxMerge(h.bb, g.bb); merged = true; changed = true; break; }
+          }
+          if (!merged) out.push(g);
+        }
+        groups = out;
+      }
+    }
+    // Khung bao quanh đúng một nhóm (vd đường bao ga): gắn vào nhóm đó; bao nhiều nhóm (khung tên): bỏ
+    pieces.filter(p => p.container).forEach(p => {
+      const inside = groups.filter(g => g.bb[0] >= p.bb[0] && g.bb[2] <= p.bb[2] && g.bb[1] >= p.bb[1] && g.bb[3] <= p.bb[3] && g.pieces.some(q => q.items.length));
+      if (inside.length === 1) { inside[0].pieces.push(p); inside[0].bb = bboxMerge(inside[0].bb, p.bb); }
+    });
+
+    // ---- 5. Mỗi nhóm đủ lớn là một ga ----
+    const sized = groups.map(g => ({ g, items: g.pieces.flatMap(p => p.items) })).filter(x => x.items.length);
+    const maxSize = Math.max(0, ...sized.map(x => bboxSize(x.g.bb)));
+    const candidates = [];
+    sized.filter(x => bboxSize(x.g.bb) >= 0.1 * maxSize || x.items.length >= 50).forEach((x, i) => {
+      const angle = dominantAngle(x.items);
+      const ob = orientedBox(x.items, angle);
+      const nm = guessStationName(x.g.pieces.flatMap(p => p.texts), x.g.pieces.flatMap(p => p.blocks));
+      candidates.push({ id: i + 1, code: nm.code, name: nm.name, items: x.items, count: x.items.length,
+        angle, cx: ob.cx, cy: ob.cy, length: ob.length, width: ob.width, bbox: x.g.bb });
+    });
+    // Ga lớn trước; đặt tên mặc định "Hình ga 1, 2…" cho nhóm không có tên
+    candidates.sort((a, b) => b.length - a.length).forEach((c, i) => { c.id = i + 1; if (!c.name && !c.code) c.name = 'Hình ga ' + (i + 1); });
+
+    // Đơn vị: theo $INSUNITS; không có thì đoán theo chiều dài ga (ga thật dài 60–600 m)
+    let unitScale = fileScale;
+    if (!unitScale) {
+      const L = candidates.length ? candidates[0].length : bboxSize(all);
+      unitScale = L > 3000 ? 0.001 : L > 1000 ? 0.01 : 1;
+    }
+    return { insunits: parsed.insunits ?? null, unitScale, unitFromFile: !!fileScale, layers: allLayers.map(l => Object.assign({}, l, { used: useLayers.has(l.name) })),
+      candidates, cut, maxItems: STATION_MAX_ITEMS };
+  }
+
   /** DXF từ AutoCAD 2007 trở lên là UTF-8; bản cũ hơn dùng bảng mã $DWGCODEPAGE (vd ANSI_1258). */
   function decodeDxfBuffer(buffer) {
     const head = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 4000)));
@@ -985,7 +1182,7 @@
 
   const api = {
     decodeDxfBuffer, parseDxf, summarizeLayers, convertMain, convertOverlay, normalizeGeojson, kmlToGeojson,
-    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
+    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, extractStationCandidates, dominantAngle, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DxfConvert = api;

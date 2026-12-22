@@ -719,7 +719,7 @@
         const ward = wardPopupHtml(p);
         const nearLink = (preview && preview.type === 'chinh' && preview.dxf && preview.data === data)
           ? `<div style="margin-top:4px"><a href="#" data-near-station="${esc(p.code)}">🔍 Layer có nét vẽ quanh ga này (thêm vào hình ga)</a></div>` : '';
-        m.bindPopup(`<b>Ga ${esc(p.code)}</b><br>${esc(ln.name)}<br>${ward}${xy}WGS84: ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}<br>` +
+        m.bindPopup(`<b>Ga ${esc(p.code)}</b>${p.name ? ' – ' + esc(p.name) : ''}<br>${esc(ln.name)}<br>${ward}${xy}WGS84: ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}<br>` +
           googleLinksHtml(ll[0], ll[1]) + nearLink);
         m.addTo(g.stations);
         g.stationList.push(p.code);
@@ -1400,7 +1400,9 @@
   const converter = (function () {
     let worker = null, pending = null, onProgress = null, parsedInline = null;
     try {
-      worker = new Worker('js/convert-worker.js');
+      // Gắn số phiên bản của trang (?v=...) để worker và các file nó nạp không bị lấy bản cũ trong bộ nhớ đệm
+      const assetVersion = ((document.querySelector('script[src*="js/app.js"]') || {}).src || '').split('?')[1] || '';
+      worker = new Worker('js/convert-worker.js' + (assetVersion ? '?' + assetVersion : ''));
       worker.onmessage = (ev) => {
         const m = ev.data;
         if (m.type === 'progress') { if (onProgress) onProgress(m.msg, m.frac); return; }
@@ -1422,6 +1424,7 @@
             resolve({ layers: DxfConvert.summarizeLayers(parsedInline) });
           } else if (msg.cmd === 'main') resolve({ data: DxfConvert.convertMain(parsedInline, msg.opts) });
           else if (msg.cmd === 'near') resolve({ rows: DxfConvert.layersNear(parsedInline, msg.opts.points, msg.opts.radius, msg.opts.maxExtent) });
+          else if (msg.cmd === 'stations') resolve({ data: DxfConvert.extractStationCandidates(parsedInline, msg.opts) });
           else resolve({ data: DxfConvert.convertOverlay(parsedInline, msg.opts) });
         } catch (err) { reject(err); }
       }, 50));
@@ -1434,6 +1437,7 @@
       parse: (buffer, progress) => { parseId++; return send({ cmd: 'parse', buffer }, [buffer], progress); },
       main: (opts, progress) => send({ cmd: 'main', opts }, null, progress),
       near: (opts) => send({ cmd: 'near', opts }, null, null),
+      stations: (opts) => send({ cmd: 'stations', opts }, null, null),
       overlay: (opts, progress) => send({ cmd: 'overlay', opts }, null, progress)
     };
   })();
@@ -1782,6 +1786,448 @@
       $('dlg-overlay').close();
     } catch (err) { $('ov-err').textContent = 'Lỗi chuyển đổi: ' + err.message; }
     finally { $('ov-convert').disabled = false; }
+  };
+
+  // ======================================================================
+  // 6b. ĐẶT THÊM GA TỪ FILE DXF
+  // ======================================================================
+  // Quy trình: chọn file DXF → bộ chuyển đổi tách các hình ga (cụm nét vẽ), tìm hướng chính và tâm của từng hình
+  // → người dùng chọn hình ga và vị trí đặt (ga có sẵn, hoặc toạ độ = ga mới) → hình ga được xoay cho hướng chính
+  // trùng hướng tuyến tại chỗ đặt → khung nổi bên phải cho chỉnh xoay / dời / kéo thả → "Xong" tạo bản xem trước
+  // bản đồ chính (dùng lại thanh xem trước và nút "Lưu lên máy chủ" có sẵn).
+  //
+  // Toạ độ: mọi phép xoay, dời làm trong mặt phẳng cục bộ (mét) quanh chỗ đặt, rồi đổi về WGS84. Trong phạm vi
+  // vài trăm mét sai số của cách đổi này dưới 1 cm.
+
+  let stationImport = null;        // {fileName, parseId, result, selectedId}
+  let placing = null;              // ga đang đặt (chưa xác nhận)
+  let placedStations = [];         // các ga đã xác nhận trong lượt này (chưa lưu)
+  const placeLayer = L.layerGroup();
+
+  /** Mặt phẳng cục bộ quanh (lat0, lng0): x về phía đông, y về phía bắc, đơn vị mét. */
+  function localFrame(lat0, lng0) {
+    const phi = lat0 * Math.PI / 180;
+    const mLat = 111132.954 - 559.822 * Math.cos(2 * phi) + 1.175 * Math.cos(4 * phi);
+    const mLng = 111412.84 * Math.cos(phi) - 93.5 * Math.cos(3 * phi);
+    return {
+      toXY: (lat, lng) => [(lng - lng0) * mLng, (lat - lat0) * mLat],
+      toLatLng: (x, y) => [lat0 + y / mLat, lng0 + x / mLng]
+    };
+  }
+
+  /** Bản đồ chính làm nền cho việc đặt ga: bản đang xem trước (nếu có) hoặc bản đang dùng. */
+  function placementBaseData() {
+    if (preview && preview.type === 'chinh') return preview.data;
+    return (savedMain && savedMain.data) || mainData || EMPTY_MAIN;
+  }
+
+  /**
+   * Điểm gần nhất trên tim tuyến. lineId: chỉ xét tuyến đó (null = mọi tuyến).
+   * @returns {{line, lat, lng, dist, angle}|null} angle: hướng tuyến tại đó (độ, đo từ hướng đông, ngược chiều kim đồng hồ)
+   */
+  function nearestOnLines(lat, lng, lineId) {
+    const fr = localFrame(lat, lng);
+    let best = null;
+    placementBaseData().features.forEach(f => {
+      const p = f.properties || {};
+      if (p.kind !== 'line' || !f.geometry || (lineId && p.line !== lineId)) return;
+      const parts = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      parts.forEach(part => {
+        for (let i = 0; i + 1 < part.length; i++) {
+          const [ax, ay] = fr.toXY(part[i][1], part[i][0]), [bx, by] = fr.toXY(part[i + 1][1], part[i + 1][0]);
+          const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+          if (!L2) continue;
+          const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2));   // chiếu gốc toạ độ (điểm cần tìm) lên đoạn
+          const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px, py);
+          if (!best || d < best.dist) best = { line: p.line, x: px, y: py, dist: d, angle: Math.atan2(dy, dx) * 180 / Math.PI };
+        }
+      });
+    });
+    if (!best) return null;
+    const [la, lo] = fr.toLatLng(best.x, best.y);
+    return { line: best.line, lat: la, lng: lo, dist: best.dist, angle: best.angle };
+  }
+
+  /** Kinh tuyến trục VN-2000 mà bản đồ đang dùng: thử các kinh tuyến, chọn cái khớp toạ độ X, Y đã lưu của ga. */
+  function detectLon0(data) {
+    const st = data.features.find(f => f.properties && f.properties.kind === 'station' && f.properties.x_vn2000 != null && f.geometry);
+    if (!st) return 105;
+    const [lng, lat] = st.geometry.coordinates;
+    let best = 105, bestErr = Infinity;
+    [105, 105.5, 104.5, 105.75, 106, 106.25, 106.5, 104.75].forEach(lon0 => {
+      const [x, y] = VN2000.wgs84ToVn2000(lat, lng, { lon0 });
+      const err = Math.hypot(x - st.properties.x_vn2000, y - st.properties.y_vn2000);
+      if (err < bestErr) { bestErr = err; best = lon0; }
+    });
+    return best;
+  }
+
+  const lineColor = (id) => ((lines.find(l => l.id === id) || {}).color) || '#c0392b';
+  const lineName = (id) => ((lines.find(l => l.id === id) || {}).name) || id || '';
+  const normDeg = (a) => ((a % 360) + 360) % 360;
+
+  // ---------- Hộp thoại: chọn file, chọn hình ga, chọn vị trí ----------
+  $('btn-add-station').onclick = () => openStationImport(false);
+
+  /** Mở hộp thoại. keepFile = true: giữ file đã đọc (đặt thêm ga khác từ cùng file). */
+  function openStationImport(keepFile) {
+    $('as-err').textContent = '';
+    if (!keepFile || !stationImport || stationImport.parseId !== converter.parseId) {
+      stationImport = null;
+      $('as-file').value = ''; $('as-options').hidden = true; $('as-place').disabled = true;
+      $('as-status').textContent = ''; hideProgress('as-progress');
+    }
+    fillStationSelect(); fillLineSelect();
+    $('dlg-addst').showModal();
+  }
+
+  /** Danh sách ga có sẵn (nhóm theo tuyến) cho chế độ "đặt vào ga có sẵn". */
+  function fillStationSelect() {
+    const data = placementBaseData(), byLine = {};
+    data.features.forEach(f => {
+      const p = f.properties || {};
+      if (p.kind === 'station' && p.code) (byLine[p.line] = byLine[p.line] || []).push(p);
+    });
+    const keep = $('as-station').value;
+    $('as-station').innerHTML = (data.metadata && data.metadata.lines || []).filter(l => byLine[l.id]).map(l =>
+      `<optgroup label="${esc(l.name)}">` + byLine[l.id].sort((a, b) => cmpCodes(a.code, b.code)).map(p =>
+        `<option value="${esc(p.code)}">${esc(p.code)}${p.name ? ' – ' + esc(p.name) : ''}${p.ward ? ' (' + esc(shortWard(p.ward)) + ')' : ''}</option>`).join('') + '</optgroup>').join('');
+    if (keep) $('as-station').value = keep;
+  }
+  function fillLineSelect() {
+    const keep = $('as-line').value;
+    $('as-line').innerHTML = '<option value="">Tự chọn tuyến gần nhất</option>' +
+      lines.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
+    $('as-line').value = keep || '';
+  }
+
+  /** Bật / tắt khung của chế độ đặt (ga có sẵn / toạ độ). */
+  function updatePlaceMode() {
+    const mode = document.querySelector('input[name="as-mode"]:checked').value;
+    $('as-box-station').classList.toggle('off', mode !== 'station');
+    $('as-box-coord').classList.toggle('off', mode !== 'coord');
+  }
+  document.querySelectorAll('input[name="as-mode"]').forEach(r => r.addEventListener('change', updatePlaceMode));
+  const setPlaceMode = (mode) => { document.querySelector(`input[name="as-mode"][value="${mode}"]`).checked = true; updatePlaceMode(); };
+
+  function updateAsCoordForm() {
+    const vn = $('as-sys').value === 'vn2000';
+    $('as-ktt').hidden = !vn;
+    $('as-a').placeholder = vn ? 'Hoành độ X, vd 586000.00' : 'Vĩ độ, vd 21.028511';
+    $('as-b').placeholder = vn ? 'Tung độ Y, vd 2324500.00' : 'Kinh độ, vd 105.854167';
+  }
+  $('as-sys').onchange = updateAsCoordForm;
+
+  $('as-file').onchange = async () => {
+    const f = $('as-file').files[0]; if (!f) return;
+    $('as-err').textContent = ''; $('as-options').hidden = true; $('as-place').disabled = true;
+    try {
+      setProgress('as-progress', 'as-status', 'Đang đọc file', 0);
+      const buf = await f.arrayBuffer();
+      await converter.parse(buf, (m, fr) => setProgress('as-progress', 'as-status', m, fr));
+      stationImport = { fileName: f.name, parseId: converter.parseId, result: null, selectedId: null };
+      await extractStations(null);
+    } catch (err) { $('as-err').textContent = 'Không đọc được file: ' + err.message; hideProgress('as-progress'); }
+  };
+
+  /** Tách các hình ga trong file đã đọc. layers: danh sách layer dùng (null = tự chọn). */
+  async function extractStations(layers) {
+    setProgress('as-progress', 'as-status', 'Đang tách các hình ga', 0.9);
+    const r = await converter.stations({ layers });
+    const res = r.data;
+    stationImport.result = res;
+    hideProgress('as-progress');
+    const n = res.candidates.length;
+    if (!n) {
+      $('as-status').textContent = '';
+      $('as-err').textContent = 'Không tìm thấy hình vẽ nào trên các layer đã chọn.';
+      return;
+    }
+    $('as-status').textContent = `Đã đọc ${stationImport.fileName}: tìm thấy ${n} hình ga.` +
+      (res.cut ? ` File rất nhiều nét, chỉ lấy ${res.maxItems.toLocaleString('vi-VN')} nét đầu.` : '');
+    // Đơn vị: theo $INSUNITS trong file, không có thì phần mềm đoán theo kích thước
+    $('as-unit').value = String(res.unitScale);
+    if ($('as-unit').value !== String(res.unitScale)) $('as-unit').value = '1';
+    $('as-unit-note').textContent = res.unitFromFile ? '(theo khai báo đơn vị trong file)' : '(phần mềm tự đoán theo kích thước; đổi nếu sai)';
+    renderLayerPicker('as-layers', 'as-layer-filter', res.layers.map(l => Object.assign({ types: {}, inBlocks: 0 }, l)), new Set(res.layers.filter(l => l.used).map(l => l.name)));
+    stationImport.selectedId = res.candidates[0].id;
+    renderCandidateList();
+    selectCandidate(res.candidates[0].id);
+    $('as-options').hidden = false; $('as-place').disabled = false;
+  }
+  $('as-relayer').onclick = async () => {
+    if (!stationImport || stationImport.parseId !== converter.parseId) { $('as-err').textContent = 'Hãy chọn lại file.'; return; }
+    const ls = pickedLayers('as-layers');
+    if (!ls.length) { $('as-err').textContent = 'Chọn ít nhất một layer.'; return; }
+    $('as-err').textContent = '';
+    try { await extractStations(ls); } catch (err) { $('as-err').textContent = err.message; }
+  };
+  $('as-unit').onchange = renderCandidateList;
+
+  /** Hình thu nhỏ (SVG) của một hình ga, đã xoay cho hướng chính nằm ngang. */
+  function candidateThumb(c) {
+    const a = -c.angle * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const rot = (p) => [(p[0] - c.cx) * ca - (p[1] - c.cy) * sa, (p[0] - c.cx) * sa + (p[1] - c.cy) * ca];
+    const hw = c.length / 2 || 1, hh = c.width / 2 || 1;
+    // Lấy tối đa 400 nét dài nhất cho nhẹ
+    const items = c.items.length > 400 ? c.items.slice().sort((x, y) => y.pts.length - x.pts.length).slice(0, 400) : c.items;
+    const paths = items.map(it => 'M' + it.pts.map(p => { const q = rot(p); return q[0].toFixed(2) + ' ' + (-q[1]).toFixed(2); }).join('L') + (it.kind === 'ring' ? 'Z' : '')).join('');
+    const pad = Math.max(hw, hh) * 0.04;
+    return `<svg viewBox="${-hw - pad} ${-hh - pad} ${2 * (hw + pad)} ${2 * (hh + pad)}" preserveAspectRatio="xMidYMid meet">` +
+      `<path d="${paths}" fill="none" stroke="#1f4d24" stroke-width="${(Math.max(hw, hh) / 120).toFixed(3)}"/></svg>`;
+  }
+  function renderCandidateList() {
+    const res = stationImport && stationImport.result; if (!res) return;
+    const sc = Number($('as-unit').value) || 1;
+    $('as-list').innerHTML = res.candidates.map(c => `<label class="as-item">
+      <input type="radio" name="as-cand" value="${c.id}" ${c.id === stationImport.selectedId ? 'checked' : ''}>
+      ${candidateThumb(c)}
+      <span><b>${esc(c.code || c.name)}</b>${c.code && c.name ? ' – ' + esc(c.name) : ''}
+        <span class="sub">${(c.length * sc).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} × ${(c.width * sc).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} m · ${c.count.toLocaleString('vi-VN')} nét · hướng chính ${c.angle.toFixed(1)}°</span>
+        ${c.length * sc > 3000 ? '<span class="sub" style="color:#b45309">Hình rất lớn: có thể không phải hình một ga (kiểm tra đơn vị hoặc bỏ bớt layer).</span>' : ''}</span></label>`).join('');
+    $('as-list').querySelectorAll('input[name="as-cand"]').forEach(r => r.onchange = () => selectCandidate(Number(r.value)));
+  }
+  /** Chọn một hình ga: gợi ý vị trí đặt (mã ga có sẵn trùng tên → ga đó; hình vẽ ở toạ độ VN-2000 → toạ độ đó). */
+  function selectCandidate(id) {
+    stationImport.selectedId = id;
+    const c = stationImport.result.candidates.find(x => x.id === id); if (!c) return;
+    const sc = Number($('as-unit').value) || 1;
+    const exists = c.code && [...$('as-station').options].some(o => o.value === c.code);
+    if (exists) { $('as-station').value = c.code; setPlaceMode('station'); }
+    else if (sc === 1 && c.cx > 100000 && c.cx < 900000 && c.cy > 900000 && c.cy < 2700000) {
+      // Hình ga vẽ sẵn theo VN-2000: điền toạ độ tâm hình ga
+      $('as-sys').value = 'vn2000'; $('as-ktt').value = detectLon0(placementBaseData()) + '|3';
+      if (!$('as-ktt').value) $('as-ktt').value = '105|3';
+      updateAsCoordForm();
+      $('as-a').value = c.cx.toFixed(2); $('as-b').value = c.cy.toFixed(2);
+      $('as-coord-note').textContent = 'Đã điền toạ độ tâm hình ga trong bản vẽ (VN-2000).';
+      setPlaceMode('coord');
+    }
+    if (!exists && c.code) $('as-code').value = c.code;
+    if (c.name && !/^(Hình ga|Khối) /.test(c.name)) $('as-name').value = c.name;
+  }
+
+  // Chọn toạ độ trên bản đồ: đóng tạm hộp thoại, bấm lên bản đồ, mở lại hộp với toạ độ WGS84 vừa chọn
+  $('as-pick').onclick = () => {
+    $('dlg-addst').close();
+    $('map').classList.add('picking-point');
+    toast('Bấm lên bản đồ để chọn chỗ đặt ga. Bấm Esc để thôi.', 8000);
+    const finish = (ll) => {
+      $('map').classList.remove('picking-point');
+      document.removeEventListener('keydown', onEsc);
+      if (ll) {
+        $('as-sys').value = 'wgs84'; updateAsCoordForm();
+        $('as-a').value = ll.lat.toFixed(7); $('as-b').value = ll.lng.toFixed(7);
+        $('as-coord-note').textContent = 'Đã lấy toạ độ điểm vừa bấm.';
+        setPlaceMode('coord');
+      }
+      $('dlg-addst').showModal();
+    };
+    const onClick = (e) => finish(e.latlng);
+    const onEsc = (e) => { if (e.key === 'Escape') { map.off('click', onClick); finish(null); } };
+    map.once('click', onClick);
+    document.addEventListener('keydown', onEsc);
+  };
+
+  /** Đọc lựa chọn trong hộp thoại, tạo ga đang đặt. Lỗi: hiện ở hộp thoại, trả về null. */
+  function readPlacementForm() {
+    const err = (m) => { $('as-err').textContent = m; return null; };
+    const res = stationImport && stationImport.result;
+    if (!res || stationImport.parseId !== converter.parseId) return err('Hãy chọn lại file DXF.');
+    const cand = res.candidates.find(c => c.id === stationImport.selectedId);
+    if (!cand) return err('Chọn một hình ga.');
+    const unit = Number($('as-unit').value) || 1;
+    const mode = document.querySelector('input[name="as-mode"]:checked').value;
+    const data = placementBaseData();
+    const base = { cand, unit, fileName: stationImport.fileName, rot: 0, flip: false, along: 0, across: 0 };
+    if (mode === 'station') {
+      const code = $('as-station').value;
+      const st = data.features.find(f => f.properties && f.properties.kind === 'station' && f.properties.code === code);
+      if (!st) return err('Chọn ga có sẵn.');
+      if (placedStations.some(p => p.code === code)) return err(`Ga ${code} đã được đặt hình trong lượt này.`);
+      const [lng, lat] = st.geometry.coordinates;
+      const near = nearestOnLines(lat, lng, st.properties.line);
+      return Object.assign(base, { mode, code, name: st.properties.name || '', line: st.properties.line,
+        replace: $('as-replace').checked, lat, lng, tangent: near ? near.angle : 0, lineDist: near ? near.dist : null });
+    }
+    // Đặt theo toạ độ: ga mới
+    const pt = coordToWgs($('as-a').value, $('as-b').value, { sys: $('as-sys').value, ktt: $('as-ktt').value });
+    if (typeof pt === 'string') return err('Toạ độ: ' + pt + '.');
+    const code = $('as-code').value.trim().toUpperCase();
+    if (!code) return err('Nhập mã ga mới (vd S2.24B).');
+    if (data.features.some(f => f.properties && f.properties.kind === 'station' && f.properties.code === code) || placedStations.some(p => p.code === code))
+      return err(`Mã ga ${code} đã có. Muốn thay hình cho ga có sẵn thì chọn "Đặt vào vị trí một ga có sẵn".`);
+    const near = nearestOnLines(pt.lat, pt.lng, $('as-line').value || null);
+    if (!near) return err('Bản đồ chưa có tim tuyến để đặt ga.');
+    const snap = $('as-snap').checked;
+    if (snap && near.dist > 2000) return err(`Điểm đã chọn cách tim tuyến ${lineName(near.line)} ${(near.dist / 1000).toFixed(1)} km. Kiểm tra lại toạ độ, hoặc bỏ đánh dấu "Đặt vào điểm gần nhất trên tim tuyến".`);
+    return Object.assign(base, { mode, code, name: $('as-name').value.trim(), line: near.line, replace: false,
+      lat: snap ? near.lat : pt.lat, lng: snap ? near.lng : pt.lng, tangent: near.angle, lineDist: snap ? 0 : near.dist });
+  }
+
+  $('as-place').onclick = () => {
+    const pl = readPlacementForm(); if (!pl) return;
+    $('dlg-addst').close();
+    startPlacing(pl);
+  };
+
+  // ---------- Khung nổi: chỉnh vị trí và hướng trên bản đồ ----------
+  /** Góc xoay cuối cùng (độ) để đưa hướng chính của hình ga trùng hướng tuyến, cộng phần người dùng chỉnh thêm. */
+  const placementAngle = (pl) => pl.tangent - pl.cand.angle + (pl.flip ? 180 : 0) + pl.rot;
+
+  /** Tâm ga sau khi dời dọc / ngang (lat, lng). */
+  function placementCenter(pl) {
+    const t = pl.tangent * Math.PI / 180;
+    const x = pl.along * Math.cos(t) - pl.across * Math.sin(t), y = pl.along * Math.sin(t) + pl.across * Math.cos(t);
+    return localFrame(pl.lat, pl.lng).toLatLng(x, y);
+  }
+
+  /** Toạ độ WGS84 của các nét hình ga theo vị trí và góc hiện tại: [{kind, latlngs, layer}]. */
+  function placementGeometry(pl) {
+    const c = pl.cand, sc = pl.unit, a = placementAngle(pl) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const [clat, clng] = placementCenter(pl), fr = localFrame(clat, clng);
+    return c.items.map(it => ({
+      kind: it.kind, layer: it.layer,
+      latlngs: it.pts.map(p => {
+        const dx = (p[0] - c.cx) * sc, dy = (p[1] - c.cy) * sc;
+        return fr.toLatLng(dx * ca - dy * sa, dx * sa + dy * ca);
+      })
+    }));
+  }
+
+  function startPlacing(pl) {
+    placing = pl;
+    if (!map.hasLayer(placeLayer)) placeLayer.addTo(map);
+    appEl.classList.add('placing');
+    ['ab-rot', 'ab-along', 'ab-across'].forEach(id => { $(id).value = 0; });
+    drawPlacement();
+    const [clat, clng] = placementCenter(pl);
+    map.setView([clat, clng], Math.max(map.getZoom(), 17));
+  }
+
+  /** Vẽ lại các ga đã đặt (nét mảnh) và ga đang đặt (nét đậm, chấm kéo thả, mũi tên hướng tuyến). */
+  function drawPlacement() {
+    placeLayer.clearLayers();
+    const shape = (g, style) => g.kind === 'ring' ? L.polygon(g.latlngs, Object.assign({ fillOpacity: 0.12 }, style)) : L.polyline(g.latlngs, style);
+    placedStations.forEach(pl => {
+      const col = lineColor(pl.line);
+      placementGeometry(pl).forEach(g => shape(g, { renderer: canvasRenderer, color: col, weight: 1, fillColor: col, interactive: false }).addTo(placeLayer));
+    });
+    const pl = placing;
+    if (!pl) { updatePlacingPanel(); return; }
+    const col = lineColor(pl.line);
+    placementGeometry(pl).forEach(g => shape(g, { renderer: canvasRenderer, color: col, weight: 2, fillColor: col, interactive: false }).addTo(placeLayer));
+    // Mũi tên hướng tuyến qua tâm ga (dài hơn hình ga một chút)
+    const [clat, clng] = placementCenter(pl), fr = localFrame(clat, clng);
+    const half = Math.max(30, pl.cand.length * pl.unit * 0.6), t = pl.tangent * Math.PI / 180;
+    const tip = [half * Math.cos(t), half * Math.sin(t)];
+    const wing = (s) => fr.toLatLng(tip[0] - 12 * Math.cos(t + s), tip[1] - 12 * Math.sin(t + s));
+    L.polyline([fr.toLatLng(-tip[0], -tip[1]), fr.toLatLng(tip[0], tip[1])], { color: '#c0392b', weight: 2, dashArray: '6 6', interactive: false }).addTo(placeLayer);
+    L.polyline([wing(0.45), fr.toLatLng(tip[0], tip[1]), wing(-0.45)], { color: '#c0392b', weight: 2, interactive: false }).addTo(placeLayer);
+    // Chấm kéo thả ở tâm ga
+    const handle = L.marker([clat, clng], { draggable: true, icon: L.divIcon({ className: '', html: '<div class="ab-handle"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) });
+    handle.on('dragend', () => movePlacingTo(handle.getLatLng()));
+    handle.addTo(placeLayer);
+    updatePlacingPanel();
+  }
+
+  /** Kéo chấm tâm ga tới điểm mới: tâm ga = điểm đó; nếu bật "bám tim tuyến" thì đưa về tim tuyến và lấy lại hướng tuyến. */
+  function movePlacingTo(ll) {
+    const pl = placing; if (!pl) return;
+    pl.along = 0; pl.across = 0; $('ab-along').value = 0; $('ab-across').value = 0;
+    if ($('ab-snap').checked) {
+      const near = nearestOnLines(ll.lat, ll.lng, pl.line);
+      if (near) { pl.lat = near.lat; pl.lng = near.lng; pl.tangent = near.angle; pl.lineDist = 0; drawPlacement(); return; }
+    }
+    pl.lat = ll.lat; pl.lng = ll.lng;
+    const near = nearestOnLines(ll.lat, ll.lng, pl.line);
+    pl.lineDist = near ? near.dist : null;
+    drawPlacement();
+  }
+
+  function updatePlacingPanel() {
+    const pl = placing;
+    $('ab-list').innerHTML = placedStations.length
+      ? 'Đã đặt (chưa lưu): ' + placedStations.map(p => `<b>${esc(p.code)}</b>`).join(', ') : '';
+    if (!pl) { $('ab-info').textContent = ''; return; }
+    const [clat, clng] = placementCenter(pl);
+    $('ab-title').textContent = `🚉 ${pl.mode === 'station' ? 'Thay hình ga' : 'Thêm ga mới'} ${pl.code}`;
+    $('ab-info').innerHTML = `${esc(lineName(pl.line))} · hình: ${esc(pl.cand.code || pl.cand.name)}<br>` +
+      `Hướng tuyến ${normDeg(pl.tangent).toFixed(1)}° · hình ga xoay ${normDeg(placementAngle(pl)).toFixed(1)}°<br>` +
+      `Tâm ga: ${clat.toFixed(6)}, ${clng.toFixed(6)}` +
+      (pl.lineDist != null && pl.lineDist > 0.5 ? `<br><span style="color:#b45309">Cách tim tuyến ${pl.lineDist.toFixed(1)} m</span>` : '');
+  }
+
+  // Các nút chỉnh: đọc lại ô số rồi vẽ lại
+  function readPlacingInputs() {
+    if (!placing) return;
+    placing.rot = Number($('ab-rot').value) || 0;
+    placing.along = Number($('ab-along').value) || 0;
+    placing.across = Number($('ab-across').value) || 0;
+    drawPlacement();
+  }
+  ['ab-rot', 'ab-along', 'ab-across'].forEach(id => $(id).addEventListener('change', readPlacingInputs));
+  const bump = (id, d) => () => { $(id).value = Math.round(((Number($(id).value) || 0) + d) * 100) / 100; readPlacingInputs(); };
+  $('ab-rm').onclick = bump('ab-rot', -1); $('ab-rp').onclick = bump('ab-rot', 1);
+  $('ab-am').onclick = bump('ab-along', -1); $('ab-ap').onclick = bump('ab-along', 1);
+  $('ab-cm').onclick = bump('ab-across', -1); $('ab-cp').onclick = bump('ab-across', 1);
+  $('ab-flip').onclick = () => { if (placing) { placing.flip = !placing.flip; drawPlacement(); } };
+
+  /** Giữ ga đang đặt vào danh sách đã đặt. */
+  function confirmPlacing() { if (placing) { placedStations.push(placing); placing = null; } }
+
+  $('ab-more').onclick = () => { confirmPlacing(); drawPlacement(); openStationImport(true); };
+  $('ab-close').onclick = () => {
+    if (placedStations.length && !window.confirm(`Huỷ ga đang đặt và ${placedStations.length} ga đã đặt trước đó (chưa lưu)?`)) return;
+    stopPlacing();
+    toast('Đã huỷ đặt ga.');
+  };
+  function stopPlacing() {
+    placing = null; placedStations = [];
+    placeLayer.clearLayers(); map.removeLayer(placeLayer);
+    appEl.classList.remove('placing');
+  }
+
+  /** Tạo các đối tượng GeoJSON cho một ga đã đặt: hình mặt bằng ga, và điểm ga (nếu là ga mới). */
+  function placementFeatures(pl, lon0) {
+    const round = (v) => Math.round(v * 1e7) / 1e7;
+    const feats = placementGeometry(pl).map(g => {
+      const coords = g.latlngs.map(q => [round(q[1]), round(q[0])]);
+      const props = { kind: 'station_plan', line: pl.line, station: pl.code, layer: g.layer, src: 'dat_them_ga', file: pl.fileName };
+      if (g.kind === 'ring' && coords.length >= 3) {
+        const f0 = coords[0], fl = coords[coords.length - 1];
+        if (f0[0] !== fl[0] || f0[1] !== fl[1]) coords.push(f0.slice());
+        return { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [coords] } };
+      }
+      return { type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: coords } };
+    });
+    if (pl.mode === 'coord') {
+      const [lat, lng] = placementCenter(pl);
+      const [x, y] = VN2000.wgs84ToVn2000(lat, lng, { lon0 });
+      const props = { kind: 'station', line: pl.line, code: pl.code, x_vn2000: Math.round(x * 100) / 100, y_vn2000: Math.round(y * 100) / 100, src: 'dat_them_ga' };
+      if (pl.name) props.name = pl.name;
+      feats.push({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [round(lng), round(lat)] } });
+    }
+    return feats;
+  }
+
+  $('ab-done').onclick = async () => {
+    confirmPlacing();
+    if (!placedStations.length) { stopPlacing(); return; }
+    const base = placementBaseData();
+    const data = JSON.parse(JSON.stringify(base));   // bản sao: bản đồ đang dùng không bị đổi khi chưa lưu
+    const lon0 = detectLon0(base);
+    const replaced = new Set(placedStations.filter(p => p.mode === 'station' && p.replace).map(p => p.code));
+    if (replaced.size) data.features = data.features.filter(f => !(f.properties && f.properties.kind === 'station_plan' && replaced.has(f.properties.station)));
+    placedStations.forEach(pl => data.features.push(...placementFeatures(pl, lon0)));
+    const added = placedStations.filter(p => p.mode === 'coord').map(p => p.code);
+    if (added.length) await enrichWards(data, new Set(added));   // tên xã, phường cho ga mới
+    const codes = placedStations.map(p => p.code);
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    const note = placedStations.map(p => `${p.mode === 'coord' ? 'Thêm ga' : 'Thay hình ga'} ${p.code} (${p.fileName})`).join('; ');
+    stopPlacing();
+    startPreview({ type: 'chinh', data, name: `Đặt thêm ga ${codes.join(', ')} (${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()})`, note, keepView: true });
+    toast('Kiểm tra trên bản đồ rồi bấm "Lưu lên máy chủ" ở thanh màu vàng phía trên.', 7000);
   };
 
   // ======================================================================
@@ -2158,8 +2604,8 @@
 
   // ---------- Hộp "Tìm theo toạ độ": một điểm hoặc danh sách, WGS84 hoặc VN-2000 (chọn kinh tuyến trục) ----------
   const coordLayer = L.featureGroup();
-  function coordOpts() {
-    const [lon0, zone] = $('co-ktt').value.split('|').map(Number);
+  function coordOpts(kttValue) {
+    const [lon0, zone] = (kttValue || $('co-ktt').value).split('|').map(Number);
     return { lon0, k0: zone === 6 ? 0.9996 : 0.9999, fe: 500000, label: `VN-2000 KTT ${Math.floor(lon0)}°${String(Math.round((lon0 % 1) * 60)).padStart(2, '0')}' múi ${zone}°` };
   }
   function updateCoordForm() {
@@ -2169,10 +2615,14 @@
     $('co-b').placeholder = vn ? 'Tung độ Y, vd 2324500.00' : 'Kinh độ, vd 105.854167 hoặc 105°51\'15.0"E';
     saveState('co-sys', $('co-sys').value); saveState('co-ktt', $('co-ktt').value);
   }
-  /** Đổi một cặp giá trị (chuỗi) sang WGS84 theo hệ đang chọn. Lỗi: trả về chuỗi mô tả. */
-  function coordToWgs(aText, bText) {
+  /**
+   * Đổi một cặp giá trị (chuỗi) sang WGS84 theo hệ đang chọn. Lỗi: trả về chuỗi mô tả.
+   * sel (không bắt buộc): {sys: 'wgs84'|'vn2000', ktt: 'kinh tuyến trục|múi'} — mặc định lấy từ hộp "Tìm theo toạ độ".
+   */
+  function coordToWgs(aText, bText, sel) {
+    const sys = (sel && sel.sys) || $('co-sys').value;
     const num = (t) => { const v = parseFloat(String(t).trim().replace(/\s/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(v) ? v : null; };
-    if ($('co-sys').value === 'wgs84') {
+    if (sys === 'wgs84') {
       let a = num(aText), b = num(bText);
       if (a === null || /[°'"NSEWBĐ]/i.test(aText)) a = parseDmsAngle(aText);
       if (b === null || /[°'"NSEWBĐ]/i.test(bText)) b = parseDmsAngle(bText);
@@ -2185,7 +2635,7 @@
     if (e === null || n === null) return 'không đọc được toạ độ VN-2000';
     if (e > n) [e, n] = [n, e];   // hoành độ (~5xx xxx) luôn nhỏ hơn tung độ (~2 xxx xxx) ở Việt Nam
     if (e < 100000 || e > 900000 || n < 900000 || n > 2700000) return 'toạ độ VN-2000 ngoài phạm vi Việt Nam (hoành độ 100 000–900 000, tung độ 900 000–2 700 000)';
-    const o = coordOpts();
+    const o = coordOpts(sel && sel.ktt);
     const [lat, lng] = VN2000.vn2000ToWgs84(e, n, o);
     return { lat, lng, note: `${o.label}: X = ${e.toFixed(2)}, Y = ${n.toFixed(2)}` };
   }
@@ -2383,7 +2833,8 @@
 
   /** Gán tên xã, phường cho các ga của một bản đồ mới chuyển đổi từ DXF (điểm thuộc đa giác).
    *  Ưu tiên ranh giới theo hồ sơ tuyến, sau đó tới bộ 126 xã, phường; ngoài cả hai: ngoài TP Hà Nội. */
-  async function enrichWards(data) {
+  /** Gắn tên xã, phường cho các ga. onlyCodes (không bắt buộc): chỉ xử lý các mã ga này, các ga khác giữ nguyên. */
+  async function enrichWards(data, onlyCodes) {
     const sets = [];
     const own = wardFeatures(data);   // ranh giới theo hồ sơ đi kèm bản đồ mới
     if (own.length) sets.push(['hs', own]);
@@ -2395,6 +2846,7 @@
     const inFeature = (w, x, y) => w.geometry.coordinates.some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h)));
     data.features.forEach(f => {
       if (f.properties.kind !== 'station') return;
+      if (onlyCodes && !onlyCodes.has(f.properties.code)) return;
       const [x, y] = f.geometry.coordinates;
       ['ward', 'ward_code', 'ward_border', 'ward_note', 'ward_alt', 'ward_src'].forEach(k => delete f.properties[k]);
       for (const [src, feats] of sets) {

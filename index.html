@@ -156,6 +156,29 @@
   #app.measuring #map { cursor: crosshair; }
   .measure-label { background: rgba(255,255,255,.92); border: 1px solid #ea580c; color: #9a3412; font-weight: 600; font-size: 11.5px; padding: 1px 5px; border-radius: 4px; box-shadow: none; white-space: nowrap; }
   .measure-label::before { display: none; }
+  /* ---------- Đặt thêm ga từ DXF ---------- */
+  .as-list { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .as-item { display: grid; grid-template-columns: 20px 130px 1fr; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .as-item:last-child { border-bottom: 0; }
+  .as-item:hover { background: #f4f8f3; }
+  .as-item svg { width: 130px; height: 46px; background: #fafafa; border: 1px solid var(--line); border-radius: 4px; }
+  .as-item .sub { display: block; }
+  .as-mode { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+  .as-mode > label:first-child { font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  .as-mode .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .as-mode.off .as-mode-body { opacity: .45; pointer-events: none; }
+  #addst-box { display: none; position: absolute; right: 12px; top: 64px; z-index: 900; width: 300px; background: #fff; border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 11px; font-size: 13px; box-shadow: 0 3px 14px rgba(0,0,0,.18); max-height: calc(100% - 90px); overflow: auto; }
+  #app.placing #addst-box { display: block; }
+  #addst-box .ab-row { display: flex; align-items: center; gap: 4px; margin: 5px 0; }
+  #addst-box .ab-row > span:first-child { width: 78px; color: var(--muted); }
+  #addst-box .ab-row input[type=number] { width: 64px; padding: 3px 5px; }
+  #addst-box .btn { padding: 3px 8px; }
+  #ab-info { font-size: 12.5px; line-height: 1.45; margin: 2px 0 4px; }
+  #ab-list { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .ab-handle { width: 16px; height: 16px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px #c0392b, 0 1px 4px rgba(0,0,0,.4); background: #e74c3c; cursor: move; }
+  #map.picking-point { cursor: crosshair; }
+  @media (max-width: 760px) { #addst-box { left: 8px; right: 8px; width: auto; top: auto; bottom: 8px; max-height: 55%; } }
   @media (max-width: 760px) { #measure-box { left: 8px; right: 8px; width: auto; bottom: 8px; } }
   #preview-bar { display: none; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 900; background: #fff8e6; border: 1px solid #f5c26b; border-radius: 8px; padding: 8px 12px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.15); align-items: center; gap: 10px; flex-wrap: wrap; max-width: calc(100% - 120px); }
   #preview-bar.show { display: flex; }
@@ -302,6 +325,7 @@
       <div class="section" id="manage-section" hidden>
         <h2>Quản lý dữ liệu</h2>
         <button class="btn block" id="btn-upload-main" title="Từ file DXF bản vẽ tổng hợp hoặc file bản đồ .geojson">⬆ Cập nhật dữ liệu tuyến</button>
+        <button class="btn block" id="btn-add-station" title="Lấy hình mặt bằng ga từ file DXF, đặt vào ga có sẵn hoặc theo toạ độ, tự xoay theo hướng tuyến">🚉 Đặt thêm ga từ file DXF</button>
         <button class="btn block" id="btn-upload-overlay">＋ Thêm lớp bản đồ phụ (DXF, GeoJSON, KML)</button>
         <button class="btn block" id="btn-versions" hidden>🕘 Phiên bản bản đồ chính</button>
         <button class="btn block" id="btn-admin" hidden aria-hidden="true">Quản trị hệ thống</button>
@@ -353,6 +377,31 @@
   </aside>
 
   <div id="map"></div>
+  <!-- Khung chỉnh vị trí khi đặt thêm ga từ DXF (hiện trong lúc đặt) -->
+  <div id="addst-box" aria-label="Đặt ga">
+    <div class="mb-head"><b id="ab-title">🚉 Đặt ga</b><button class="mb-x" id="ab-close" title="Huỷ đặt ga">✕</button></div>
+    <div id="ab-info"></div>
+    <div class="ab-row"><span>Xoay</span>
+      <button class="btn" id="ab-flip" title="Quay ngược đầu hình ga (xoay 180°)">⟲ 180°</button>
+      <button class="btn" id="ab-rm" title="Xoay thêm −1°">−</button>
+      <input type="number" id="ab-rot" value="0" step="0.5" title="Góc xoay thêm (độ), dương = ngược chiều kim đồng hồ">
+      <button class="btn" id="ab-rp" title="Xoay thêm +1°">+</button><span class="sub">độ</span></div>
+    <div class="ab-row"><span>Dời dọc tuyến</span>
+      <button class="btn" id="ab-am" title="Dời lùi 1 m">−</button>
+      <input type="number" id="ab-along" value="0" step="1">
+      <button class="btn" id="ab-ap" title="Dời tới 1 m (theo mũi tên hướng tuyến)">+</button><span class="sub">m</span></div>
+    <div class="ab-row"><span>Dời ngang</span>
+      <button class="btn" id="ab-cm" title="Dời sang phải 1 m">−</button>
+      <input type="number" id="ab-across" value="0" step="1">
+      <button class="btn" id="ab-cp" title="Dời sang trái 1 m">+</button><span class="sub">m</span></div>
+    <label class="opt"><input type="checkbox" id="ab-snap" checked> Kéo thả: tự bám tim tuyến và xoay theo tuyến</label>
+    <div class="mb-hint">Kéo chấm đỏ ở tâm ga để dời. Mũi tên nét đứt là hướng tuyến tại chỗ đặt.</div>
+    <div class="mb-btns">
+      <button class="btn" id="ab-more" title="Giữ ga này và đặt thêm ga khác (cùng file hoặc file khác)">➕ Đặt thêm ga khác</button>
+      <button class="btn primary" id="ab-done" title="Giữ các ga đã đặt và xem trước bản đồ để lưu lên máy chủ">✓ Xong, xem trước để lưu</button>
+    </div>
+    <div id="ab-list"></div>
+  </div>
   <!-- Hộp đo khoảng cách (hiện khi bật công cụ 📏) -->
   <div id="measure-box">
     <div class="mb-head"><b id="measure-title">📏 Đo khoảng cách</b><button class="mb-x" id="measure-close" title="Tắt công cụ đo (Esc)">✕</button></div>
@@ -490,6 +539,86 @@
 </dialog>
 
 <!-- Cập nhật bản đồ chính từ DXF -->
+<!-- Đặt thêm ga từ file DXF -->
+<dialog id="dlg-addst" style="width:min(780px,96vw)">
+  <div class="dlg">
+    <h3>Đặt thêm ga từ file DXF</h3>
+    <div class="body">
+      <div class="field">
+        <label for="as-file">1. Chọn file DXF có hình mặt bằng ga (một hoặc nhiều ga)</label>
+        <input type="file" id="as-file" accept=".dxf">
+        <div class="hint">Trong AutoCAD: Save As → AutoCAD 2018 DXF. Hình ga vẽ theo toạ độ bất kỳ (toạ độ riêng hoặc VN-2000), đơn vị mét hoặc milimét.
+          Phần mềm tự tách từng hình ga (các cụm nét vẽ gần nhau), bỏ khung tên, và tìm hướng chính của hình ga (hướng ke ga, đường ray) để xoay theo hướng tuyến.</div>
+        <div class="progress" id="as-progress"><div></div></div>
+        <div class="hint" id="as-status"></div>
+      </div>
+      <div id="as-options" hidden>
+        <div class="field">
+          <label>2. Chọn hình ga cần đặt</label>
+          <div class="as-list" id="as-list"></div>
+          <div class="row" style="align-items:center;margin-top:6px;gap:8px">
+            <label for="as-unit" class="hint" style="margin:0">Đơn vị bản vẽ</label>
+            <select id="as-unit" style="width:auto;flex:0 0 auto"><option value="1">mét</option><option value="0.01">xentimét</option><option value="0.001">milimét</option></select>
+            <span class="hint" id="as-unit-note"></span>
+          </div>
+          <details style="margin-top:6px"><summary>Layer dùng để tách hình ga (bỏ bớt layer khung tên, kích thước, ghi chú…)</summary>
+            <input type="search" id="as-layer-filter" placeholder="Lọc tên layer…" style="margin-top:6px">
+            <div class="layer-pick" id="as-layers"></div>
+            <button type="button" class="btn" id="as-relayer">↻ Tách lại hình ga theo các layer đã chọn</button>
+          </details>
+        </div>
+        <div class="field">
+          <label>3. Vị trí đặt</label>
+          <div class="as-mode" id="as-box-station">
+            <label><input type="radio" name="as-mode" value="station" checked> Đặt vào vị trí một ga có sẵn</label>
+            <div class="as-mode-body">
+              <select id="as-station" style="margin-top:6px;width:100%"></select>
+              <label class="opt"><input type="checkbox" id="as-replace" checked> Xoá hình mặt bằng cũ của ga này (thay bằng hình mới)</label>
+            </div>
+          </div>
+          <div class="as-mode off" id="as-box-coord">
+            <label><input type="radio" name="as-mode" value="coord"> Đặt theo toạ độ (thêm ga mới vào tuyến)</label>
+            <div class="as-mode-body">
+              <div class="grid2">
+                <select id="as-sys"><option value="vn2000">VN-2000 (toạ độ AutoCAD)</option><option value="wgs84">WGS84 – vĩ độ, kinh độ</option></select>
+                <select id="as-ktt">
+          <option value="105|3">105°00' múi 3° – Hà Nội</option>
+          <option value="105.5|3">105°30' múi 3° – Bắc Ninh, Hưng Yên, Hà Nam, Vĩnh Phúc…</option>
+          <option value="104.5|3">104°30' múi 3° – Hoà Bình, Phú Thọ…</option>
+          <option value="105.75|3">105°45' múi 3°</option>
+          <option value="106|3">106°00' múi 3°</option>
+          <option value="106.25|3">106°15' múi 3°</option>
+          <option value="106.5|3">106°30' múi 3°</option>
+          <option value="105|6">105°00' múi 6° (bản đồ địa hình)</option>
+          <option value="111|6">111°00' múi 6°</option>
+        </select>
+                <input type="text" id="as-a" placeholder="Hoành độ X, vd 586000.00">
+                <input type="text" id="as-b" placeholder="Tung độ Y, vd 2324500.00">
+              </div>
+              <div class="row" style="align-items:center;gap:8px;margin-top:6px">
+                <button type="button" class="btn" id="as-pick" title="Đóng tạm hộp này, bấm lên bản đồ để lấy toạ độ">📍 Chọn trên bản đồ</button>
+                <span class="hint" id="as-coord-note"></span>
+              </div>
+              <div class="grid2">
+                <div><label class="hint" for="as-line">Tuyến</label><select id="as-line" style="width:100%"></select></div>
+                <div><label class="hint" for="as-code">Mã ga mới (bắt buộc)</label><input type="text" id="as-code" placeholder="vd S2.24B"></div>
+                <div><label class="hint" for="as-name">Tên ga (không bắt buộc)</label><input type="text" id="as-name" placeholder="vd Ga Phú Diễn"></div>
+                <div style="display:flex;align-items:flex-end"><label class="opt"><input type="checkbox" id="as-snap" checked> Đặt vào điểm gần nhất trên tim tuyến</label></div>
+              </div>
+            </div>
+          </div>
+          <div class="hint">Hình ga được xoay cho hướng chính trùng hướng tuyến tại chỗ đặt, tâm hình ga đặt đúng vị trí đã chọn. Sau đó còn chỉnh được: xoay 180°, xoay thêm từng độ, dời dọc tuyến, dời ngang, kéo thả.</div>
+        </div>
+      </div>
+      <div class="err" id="as-err"></div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn" data-close>Đóng</button>
+      <button type="button" class="btn primary" id="as-place" disabled>Đặt lên bản đồ</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlg-main">
   <div class="dlg">
     <h3>Cập nhật dữ liệu tuyến</h3>
@@ -719,12 +848,12 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="js/cau-hinh.js?v=20261222a"></script>
-<script src="js/api.js?v=20261222a"></script>
-<script src="js/vn2000.js?v=20261222a"></script>
-<script src="js/dxf-convert.js?v=20261222a"></script>
-<script src="js/xlsx-writer.js?v=20261222a"></script>
-<script src="js/thong-ke.js?v=20261222a"></script>
-<script src="js/app.js?v=20261222a"></script>
+<script src="js/cau-hinh.js?v=20261222b"></script>
+<script src="js/api.js?v=20261222b"></script>
+<script src="js/vn2000.js?v=20261222b"></script>
+<script src="js/dxf-convert.js?v=20261222b"></script>
+<script src="js/xlsx-writer.js?v=20261222b"></script>
+<script src="js/thong-ke.js?v=20261222b"></script>
+<script src="js/app.js?v=20261222b"></script>
 </body>
 </html>

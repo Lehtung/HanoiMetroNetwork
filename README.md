@@ -53,6 +53,12 @@ Lần đầu: quản trị viên nạp bản đồ bằng **⬆ Cập nhật d�
 - **Cập nhật dữ liệu tuyến**: chọn file DXF bản vẽ tổng hợp → trang tự tách tim tuyến, nhà ga và
   **hình vẽ mặt bằng ga** (chọn layer, bung cả khối lồng nhau), gán tên xã, phường cho ga
   → xem trước trên bản đồ → lưu lên máy chủ. Mọi phiên bản đều được giữ lại.
+- **🚉 Đặt thêm ga từ file DXF**: chọn file DXF có một hoặc nhiều hình mặt bằng ga (toạ độ riêng hoặc VN-2000, đơn vị mét
+  hoặc milimét). Trang tự tách từng hình ga (cụm nét vẽ gần nhau, bỏ khung tên), hiện danh sách kèm hình thu nhỏ để chọn.
+  Đặt vào **vị trí một ga có sẵn** (thay hình mặt bằng cũ) hoặc **theo toạ độ** (VN-2000, WGS84 hoặc bấm trên bản đồ; thêm
+  ga mới, tự bám tim tuyến gần nhất). Hình ga được xoay cho hướng chính (ke ga, đường ray) trùng hướng tuyến tại chỗ đặt;
+  sau đó chỉnh được trong khung bên phải: xoay 180°, xoay thêm từng độ, dời dọc/ngang tuyến, kéo chấm tâm ga. Đặt xong một
+  hoặc nhiều ga, bấm **Xong, xem trước để lưu** rồi **Lưu lên máy chủ** như khi cập nhật dữ liệu tuyến.
 - **Thêm lớp bản đồ phụ** từ DXF (chọn layer), GeoJSON hoặc KML: ranh GPMB, quy hoạch, depot…
 - Quản trị viên: chọn phiên bản bản đồ chính, tạo / khoá / đặt lại mật khẩu tài khoản, xem nhật ký.
 - Đang xem trước bản đồ chuyển từ DXF: nút **⚙ Chọn lại layer** trên thanh vàng mở lại hộp chọn layer (giữ file và lựa chọn cũ)
