@@ -762,6 +762,48 @@
   /** Tên nhóm mặt bằng depot: tên depot theo hồ sơ nếu gắn được, nếu không lấy theo tên khối/xref, vd "Detot Xuan Dinh". */
   const depotPlanName = (p) => p.depot || String(p.block || p.layer || 'Depot').split('$0$')[0].split('|')[0].replace(/^detot\b/i, 'Depot').trim() || 'Depot';
   let depotPlanLayer = null;     // hình vẽ mặt bằng depot lấy từ DXF (kind = 'depot_plan')
+  // Toàn bộ diện tích depot tô màu vàng (vùng đất depot theo hồ sơ và vùng bao hình vẽ mặt bằng depot)
+  const DEPOT_FILL = { fillColor: '#facc15', fillOpacity: 0.5 };
+
+  /** Bao lồi của tập điểm [[lng, lat], ...] (thuật toán chuỗi đơn điệu), trả về vòng khép kín. */
+  function convexHull(points) {
+    const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (pts.length < 3) return pts;
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lower = [], upper = [];
+    for (const p of pts) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop(); lower.push(p); }
+    for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop(); upper.push(p); }
+    const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
+    hull.push(hull[0]);
+    return hull;
+  }
+  /** Diện tích (đơn vị độ², chỉ dùng để so sánh) và kiểm tra điểm trong vòng. */
+  const ringArea = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
+  const pointInRing = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+
+  /**
+   * Vùng diện tích của một khu mặt bằng depot (để tô vàng):
+   *  - các vòng khép kín ngoài cùng (không nằm trong vòng khác) đủ lớn (>= 10% vòng lớn nhất) — thường là ranh đất depot;
+   *  - nếu các vòng đó phủ chưa tới nửa bao lồi của toàn bộ nét vẽ (ranh vẽ bằng nét hở), dùng bao lồi.
+   * @param {Array} rings  các vòng khép kín [[lng, lat], ...]
+   * @param {Array} points mọi điểm của các nét trong khu
+   * @returns {Array} danh sách vòng cần tô
+   */
+  function depotAreaRings(rings, points) {
+    const hull = convexHull(points);
+    const hullArea = hull.length >= 4 ? ringArea(hull) : 0;
+    const sorted = rings.map(r => ({ r, a: ringArea(r) })).sort((x, y) => y.a - x.a);
+    const outer = [];
+    for (const it of sorted) {
+      if (sorted.length && it.a < 0.1 * sorted[0].a) break;
+      const [x, y] = it.r[0];
+      if (!outer.some(o => pointInRing(x, y, o.r))) outer.push(it);
+    }
+    const covered = outer.reduce((s, o) => s + o.a, 0);
+    if (outer.length && covered >= 0.5 * hullArea) return outer.map(o => o.r);
+    return hullArea > 0 ? [hull] : [];
+  }
 
   /** Gắn tên depot cho từng nét hình vẽ depot: depot theo hồ sơ gần nhất trong 1,5 km (nếu có). */
   function nameDepotPlans(data) {
@@ -789,35 +831,44 @@
     depotLayer = L.featureGroup(); depotIndex.length = 0;
     if (depotPlanOutline && map.hasLayer(depotPlanOutline)) map.removeLayer(depotPlanOutline);
     depotPlanLayer = L.featureGroup(); depotPlanOutline = L.featureGroup();
-    const planGroups = new Map();   // tên → {bounds, count, line}
+    const planGroups = new Map();   // tên → {bounds, count, line, rings, points}
     (data.features || []).forEach(f => {
       const p = f.properties || {};
       if (p.kind !== 'depot_plan' || !f.geometry) return;
       const gname = depotPlanName(p);
       let g = planGroups.get(gname);
-      if (!g) planGroups.set(gname, g = { s: 90, n: -90, w: 180, e: -180, count: 0, line: p.line });
+      if (!g) planGroups.set(gname, g = { s: 90, n: -90, w: 180, e: -180, count: 0, line: p.line, rings: [], points: [] });
       const flat = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates;
-      flat.forEach(q => { g.s = Math.min(g.s, q[1]); g.n = Math.max(g.n, q[1]); g.w = Math.min(g.w, q[0]); g.e = Math.max(g.e, q[0]); });
+      flat.forEach(q => { g.s = Math.min(g.s, q[1]); g.n = Math.max(g.n, q[1]); g.w = Math.min(g.w, q[0]); g.e = Math.max(g.e, q[0]); g.points.push(q); });
+      if (f.geometry.type === 'Polygon') g.rings.push(flat);
       g.count++;
       const ln = lines.find(l => l.id === p.line) || { name: p.line, color: '#ea580c' };
       const c = f.geometry.coordinates;
       const shape = f.geometry.type === 'Polygon'
-        ? L.polygon(c[0].map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: '#9a3412', weight: 1.2, fillColor: '#f97316', fillOpacity: 0.12 })
+        ? L.polygon(c[0].map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: '#9a3412', weight: 1.2, fill: false })
         : L.polyline(c.map(q => [q[1], q[0]]), { renderer: canvasRenderer, color: '#9a3412', weight: 1.2 });
       shape.bindPopup(`<b>Mặt bằng ${esc(depotPlanName(p))}</b><br>${esc(ln.name)}<br><span class="sub">Layer: ${esc(p.layer || '')}${p.block ? ' · Khối: ' + esc(p.block) : ''}</span>`);
       shape.addTo(depotPlanLayer);
     });
-    // Khung bao từng mặt bằng depot: thấy được vị trí khi phóng xa; bấm để phóng tới
+    // Vùng diện tích từng khu depot (tô vàng): hiện cả khi phóng xa (kèm tên, bấm để phóng tới) và khi phóng gần
+    // (nằm dưới các nét chi tiết). Thêm vào đầu nhóm để vẽ trước, các nét chi tiết đè lên trên.
+    const detail = depotPlanLayer.getLayers();
+    depotPlanLayer.clearLayers();
     planGroups.forEach((g, name) => {
+      const areaRings = depotAreaRings(g.rings, g.points).map(r => r.map(q => [q[1], q[0]]));
+      areaRings.forEach(r => L.polygon(r, Object.assign({ renderer: canvasRenderer, color: '#ca8a04', weight: 1, interactive: false }, DEPOT_FILL)).addTo(depotPlanLayer));
       const pad = 0.0004, box = [[g.s - pad, g.w - pad], [g.s - pad, g.e + pad], [g.n + pad, g.e + pad], [g.n + pad, g.w - pad]];
-      const r = L.polygon(box, { color: '#9a3412', weight: 2, dashArray: '4 4', fillColor: '#f97316', fillOpacity: 0.08 });
+      const r = areaRings.length
+        ? L.polygon(areaRings, Object.assign({ color: '#ca8a04', weight: 2 }, DEPOT_FILL))
+        : L.polygon(box, Object.assign({ color: '#ca8a04', weight: 2, dashArray: '4 4' }, DEPOT_FILL));
       r.bindTooltip('🏭 Mặt bằng ' + esc(name), { permanent: true, direction: 'top', className: 'st-label depot-label' });
       r.bindPopup(`<b>Mặt bằng ${esc(name)}</b><br>${g.count.toLocaleString('vi-VN')} nét từ bản vẽ DXF<br><span class="sub">Phóng tới mức ${DEPOT_PLAN_MIN_ZOOM} trở lên để thấy nét chi tiết.</span>`);
       r.on('click', () => map.fitBounds([[g.s, g.w], [g.n, g.e]], { padding: [30, 30] }));
       r.addTo(depotPlanOutline);
       depotIndex.push({ name: 'Mặt bằng ' + name, latlng: [(g.s + g.n) / 2, (g.w + g.e) / 2], line: g.line, bounds: [[g.s, g.w], [g.n, g.e]] });
     });
-    const nPlans = depotPlanLayer.getLayers().length;
+    detail.forEach(l => depotPlanLayer.addLayer(l));   // nét chi tiết vẽ sau, nằm trên vùng tô vàng
+    const nPlans = detail.length;
     $('depotplan-count').textContent = nPlans ? `${nPlans.toLocaleString('vi-VN')} nét, ${planGroups.size} khu` : 'bản đồ chưa có';
     const lineName = (id) => (lines.find(l => l.id === id) || { name: id }).name;
     (data.features || []).forEach(f => {
@@ -826,7 +877,8 @@
       const col = DEPOT_COLORS[p.plan] || DEPOT_COLORS.n;
       let layer, at;
       if (p.kind === 'depot') {
-        layer = L.polygon(f.geometry.coordinates[0].map(c => [c[1], c[0]]), { color: col, weight: 2, dashArray: '7 4', fillColor: col, fillOpacity: 0.18 });
+        // Vùng đất depot: tô vàng toàn bộ diện tích, viền giữ màu theo phương án
+        layer = L.polygon(f.geometry.coordinates[0].map(c => [c[1], c[0]]), Object.assign({ color: col, weight: 2, dashArray: '7 4' }, DEPOT_FILL));
         at = p.label ? [p.label[1], p.label[0]] : null;
         if (!at) { const b = layer.getBounds(); at = [(b.getNorth() + b.getSouth()) / 2, (b.getEast() + b.getWest()) / 2]; }
       } else if (p.kind === 'depot_point') {
