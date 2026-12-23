@@ -1632,7 +1632,7 @@
   // Tìm trong file DXF đang mở các layer có nét vẽ gần ga (300 m). Ga lấy từ bản xem trước (nếu có) hoặc bản đồ
   // đang dùng. Layer nền (tim tuyến, tên ga, quy hoạch, đường, điện nước…) không đưa vào nhóm "gợi ý chọn".
   let mainPlanLayers = [], planSuggest = null;
-  const NOT_PLAN_LAYER = /^(defpoints|0|v-node)$|c-road|tenga|qhdd|qhdh|htkt|_gt_|duct|mep|hatch|noithat|furniture|ghichu|legen|hidden|text|dim|kihieu|symbols|audit|tim_|tim nut|mui ten|cao do|ncaodo|dan_cu/i;
+  const NOT_PLAN_LAYER = /^(defpoints|0|v-node)$|c-road|tenga|qhdd|qhdh|htkt|_gt_|duct|mep|hatch|noithat|furniture|ghichu|legen|hidden|text|dim|kihieu|symbols|audit|tim_|tim nut|mui ten|cao do|ncaodo|dan_cu|khong ?chon|khongchon/i;
   /** Toạ độ VN-2000 của các ga đang hiện (bản xem trước hoặc bản đồ chính). */
   function stationPoints(filterCode) {
     return (mainData || EMPTY_MAIN).features.filter(f => f.properties && f.properties.kind === 'station' && f.properties.x_vn2000 != null &&

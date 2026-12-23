@@ -533,12 +533,15 @@
     const count = {};
     if (!want.size || !stations.length) return count;
     const sGrid = new Grid(stations.map(s => s.x), stations.map(s => s.y), PLAN_NEAR_M);
-    let n = 0, cut = false, far = 0;
+    let far = 0;
+    // Gom hết các nét trước, rồi mới cắt bớt nếu quá giới hạn (không cắt theo thứ tự trong file, vì như thế các ga
+    // nằm cuối file bị mất nét). Ưu tiên giữ: nét trên layer tên Ga / Nhà ga / Station / GPMB, rồi nét lớn (đường bao
+    // ga, ranh giới) trước nét nhỏ (chi tiết nội thất, thiết bị).
+    const items = [];
     forEachGeometry(parsed, (g) => {
       if (g.kind === 'point') return;                       // bỏ chữ và điểm
-      if (n >= PLAN_MAX_ITEMS) { cut = true; return; }
-      let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity, sx = 0, sy = 0;
-      for (const p of g.pts) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); sx += p[0]; sy += p[1]; }
+      let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+      for (const p of g.pts) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); }
       if (maxx - minx > 2000 || maxy - miny > 2000) return;  // nét quá dài: không phải hình ga
       if (!looksLikeVn2000(minx, miny)) return;
       const cx = (minx + maxx) / 2, cy = (miny + maxy) / 2;
@@ -548,6 +551,18 @@
         if (d < bd) { bd = d; best = stations[i]; }
       }
       if (!best) { far++; return; }
+      const main = isStationLayerName(g.layer) || /gpmb|nha ?ga|station/i.test(g.layer) ? 1 : 0;
+      items.push({ g, best, main, size: Math.max(maxx - minx, maxy - miny) });
+    }, { step: 1, layerFilter: (l) => want.has(l) });
+    let keep = items;
+    if (items.length > PLAN_MAX_ITEMS) {
+      keep = items.slice().sort((a, b) => (b.main - a.main) || (b.size - a.size)).slice(0, PLAN_MAX_ITEMS);
+      warnings.push(`Hình vẽ mặt bằng ga có ${items.length.toLocaleString('vi-VN')} nét, quá giới hạn ${PLAN_MAX_ITEMS.toLocaleString('vi-VN')} nét: ` +
+        `đã giữ đường bao và nét lớn của mọi ga, bỏ ${(items.length - PLAN_MAX_ITEMS).toLocaleString('vi-VN')} nét chi tiết nhỏ nhất. ` +
+        'Nên bỏ chọn layer chi tiết (nội thất, thiết bị) để bản đồ nhẹ và đủ nét.');
+    }
+    let n = 0;
+    keep.forEach(({ g, best }) => {
       const pts = simplify(g.pts, 0.05).map(proj);
       const props = { kind: 'station_plan', line: best.line, station: best.code, layer: g.layer };
       if (g.block) props.block = g.block;
@@ -555,8 +570,7 @@
       features.push({ type: 'Feature', properties: props,
         geometry: closed && pts.length >= 4 ? { type: 'Polygon', coordinates: [pts] } : { type: 'LineString', coordinates: pts } });
       count[best.line] = (count[best.line] || 0) + 1; n++;
-    }, { step: 1, layerFilter: (l) => want.has(l) });
-    if (cut) warnings.push(`Hình vẽ mặt bằng ga quá nhiều nét, chỉ lấy ${PLAN_MAX_ITEMS} nét đầu. Hãy chọn ít layer hơn.`);
+    });
     if (far) warnings.push(`${far} nét hình ga cách mọi ga hơn ${PLAN_NEAR_M} m, đã bỏ qua.`);
     if (!n) warnings.push('Không tìm thấy hình vẽ mặt bằng ga trên các layer đã chọn.');
     return count;
