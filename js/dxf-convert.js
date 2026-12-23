@@ -457,6 +457,8 @@
     { id: 'L14', name: 'Tuyến số 14', color: '#9333ea', branches: [{ re: '^S14\\.\\d+[A-Z]?$' }] }
   ];
   const DEFAULT_ALIGN_LAYERS = ['C-ROAD-CNTR-N', 'RG toankhu'];
+  /** Tên layer giống layer tim tuyến: "tuyen 2", "Tuyến số 8", "Tim tuyen 10", "Line 14", "L2", "C-ROAD-CNTR…". */
+  const ALIGN_LAYER_RE = /^(tim\s*)?tuy[eếêề]n\s*(s[oố]\s*)?\d+[a-z]?$|^(tim\s*)?tuyen\s*(so\s*)?\d+[a-z]?$|^line\s*\d+[a-z]?$|^L\d+[A-Z]?$|tim\s*tuy[eế]n|CNTR/i;
   const LABEL_RE = /^(?:Ga\s+)?(S(?:1|2|8|8B|10|14)\.[0-9A-Za-z]+)/;
 
   /** Khoá sắp xếp tự nhiên cho mã ga: S8B.03 sau S8.28; S2.24A sau S2.24. */
@@ -897,10 +899,12 @@
       report('Dò hướng ' + ln.name, 0.35 + 0.6 * li / lineDefs.length);
       const seen = new Set();
       let mainOrder = null;
-      let lineKm = 0, nSta = 0;
+      let lineKm = 0, nSta = 0, nLabels = 0;
+      const noAlign = new Set();   // nhãn ga của tuyến này không có tim tuyến ở gần
       ln.branches.forEach((br, bi) => {
         const re = new RegExp(br.re, 'i');
         let codes = allCodes.filter(c => re.test(c) && candidates(labels[c]).length);
+        allCodes.filter(c => re.test(c)).forEach(c => noAlign.add(c));
         allCodes.filter(c => re.test(c) && !candidates(labels[c]).length)
           .forEach(c => warnings.push(`Ga ${c}: không có tim tuyến trong ${SNAP_R} m, bỏ qua.`));
         if (codes.length < 2) return;
@@ -939,8 +943,14 @@
           });
         });
       });
-      summary.push({ id: ln.id, name: ln.name, km: Math.round(lineKm * 10) / 10, stations: nSta });
-      if (!nSta) warnings.push(`${ln.name}: không tìm thấy ga nào.`);
+      // Số nhãn ga của tuyến có trong bản vẽ, số ga bị bỏ (không có tim tuyến ở gần hoặc không dò được)
+      nLabels = noAlign.size;
+      const skipped = Math.max(0, nLabels - nSta);
+      summary.push({ id: ln.id, name: ln.name, km: Math.round(lineKm * 10) / 10, stations: nSta, labels: nLabels, skipped });
+      if (!nSta) warnings.unshift(`${ln.name}: không tìm thấy ga nào.`);
+      // Bỏ nhiều ga: gần như chắc chắn chưa chọn layer tim tuyến của tuyến này -> cảnh báo lên đầu danh sách
+      if (nLabels >= 4 && skipped >= Math.max(3, nLabels * 0.25))
+        warnings.unshift(`⚠ ${ln.name}: ${skipped}/${nLabels} ga bị bỏ vì không có tim tuyến ở gần. Có thể chưa chọn layer tim tuyến của tuyến này — bấm "⚙ Chọn lại layer", đánh dấu thêm layer rồi chuyển đổi lại.`);
     });
     allCodes.filter(c => !claimed.has(c) && candidates(labels[c]).length)
       .forEach(c => warnings.push(`Nhãn ${c} không thuộc tuyến nào trong cấu hình, bỏ qua.`));
@@ -1344,7 +1354,7 @@
 
   const api = {
     decodeDxfBuffer, parseDxf, summarizeLayers, convertMain, convertOverlay, normalizeGeojson, kmlToGeojson,
-    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, extractStationCandidates, dominantAngle, isStationLayerName, extractStationPlans, makeProjector, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
+    orderStations, cmpCode, forEachGeometry, removeJogs, layersNear, extractStationCandidates, dominantAngle, isStationLayerName, ALIGN_LAYER_RE, extractStationPlans, makeProjector, DEFAULT_LINES, DEFAULT_ALIGN_LAYERS, DEFAULT_STATION_LAYERS, DEFAULT_DEPOT_LAYERS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DxfConvert = api;

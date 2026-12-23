@@ -1820,14 +1820,19 @@
       setProgress('main-progress', 'main-status', 'Đang đọc file', 0);
       const buf = await f.arrayBuffer();
       const r = await converter.parse(buf, (m, fr) => setProgress('main-progress', 'main-status', m, fr));
-      const defaults = new Set(DxfConvert.DEFAULT_ALIGN_LAYERS);
       const lineLayers = r.layers.filter(l => l.types.LWPOLYLINE || l.types.POLYLINE || l.types.LINE || l.types.ARC || l.types.SPLINE);
+      // Layer tim tuyến chọn sẵn: layer mặc định (C-ROAD-CNTR-N…) và mọi layer tên kiểu "tuyen 2", "Tuyến số 8", "Line 14"
+      const defaults = new Set(DxfConvert.DEFAULT_ALIGN_LAYERS);
+      lineLayers.forEach(l => { if (DxfConvert.ALIGN_LAYER_RE.test(l.name.trim())) defaults.add(l.name); });
       renderLayerPicker('main-layers', 'main-layer-filter', lineLayers, defaults);
       // Layer hình ga: mọi layer có nét vẽ, kể cả layer bên trong khối (block)
       const planLayers = r.layers.filter(l => l.total > (l.types.TEXT || 0) + (l.types.MTEXT || 0));
       mainPlanLayers = planLayers;
       $('main-plan-suggest-info').textContent = ''; $('main-plan-pick-suggest').hidden = true; planSuggest = null;
-      renderLayerPicker('main-plan-layers', 'main-plan-filter', planLayers, new Set(DxfConvert.DEFAULT_STATION_LAYERS));
+      // Layer hình ga chọn sẵn: layer mặc định và layer tên đúng là "Ga", "Nhà ga", "Station"
+      const planDefaults = new Set(DxfConvert.DEFAULT_STATION_LAYERS);
+      planLayers.forEach(l => { if (DxfConvert.isStationLayerName(l.name)) planDefaults.add(l.name); });
+      renderLayerPicker('main-plan-layers', 'main-plan-filter', planLayers, planDefaults);
       // Layer depot: mặc định "Depots"; layer có chữ "depot" xếp lên đầu danh sách cho dễ chọn
       const depotFirst = planLayers.slice().sort((a, b) => (/depot/i.test(b.name) ? 1 : 0) - (/depot/i.test(a.name) ? 1 : 0));
       renderLayerPicker('main-depot-layers', 'main-depot-filter', depotFirst, new Set(DxfConvert.DEFAULT_DEPOT_LAYERS));
@@ -1851,8 +1856,14 @@
         (m, fr) => setProgress('main-progress', 'main-status', m, fr));
       const md = r.data.metadata;
       $('main-result').hidden = false;
+      // Số ga: "đã dò / nhãn trong bản vẽ"; tô đỏ khi bỏ nhiều ga (thường do chưa chọn layer tim tuyến của tuyến đó)
+      const staCell = (s) => {
+        const bad = s.labels >= 4 && s.skipped >= Math.max(3, s.labels * 0.25);
+        const txt = s.labels && s.labels !== s.stations ? `${s.stations}/${s.labels}` : String(s.stations);
+        return `<td class="n"${bad ? ' style="color:#b91c1c;font-weight:700" title="Nhiều ga bị bỏ: kiểm tra layer tim tuyến của tuyến này"' : ''}>${txt}</td>`;
+      };
       $('main-result').innerHTML = `<table class="sum"><tr><th>Tuyến</th><th style="text-align:right">Chiều dài</th><th style="text-align:right">Số ga</th><th style="text-align:right">Nét hình ga</th></tr>` +
-        md.summary.map(s => `<tr><td>${esc(s.name)}${s.spurs ? `<span class="sub"> · ${s.spurs} đoạn ngoài ga</span>` : ''}</td><td class="n">${s.km.toFixed(1)} km</td><td class="n">${s.stations}</td><td class="n">${s.plans || 0}</td></tr>`).join('') + '</table>' +
+        md.summary.map(s => `<tr><td>${esc(s.name)}${s.spurs ? `<span class="sub"> · ${s.spurs} đoạn ngoài ga</span>` : ''}</td><td class="n">${s.km.toFixed(1)} km</td>${staCell(s)}<td class="n">${s.plans || 0}</td></tr>`).join('') + '</table>' +
         `<div class="sub" style="margin-top:4px">Đoạn ngoài ga = tim tuyến đi quá ga đầu/cuối hoặc rẽ khỏi tuyến (đường vào depot, đoạn quay đầu), vẽ nét mảnh cùng màu tuyến.</div>` +
         `<div class="sub" style="margin-top:4px">Nét hình vẽ depot: <b>${(md.depotPlans || 0).toLocaleString('vi-VN')}</b>${md.depotPlans ? ' (bật "Mặt bằng depot" ở mục Hiển thị; gõ "depot" vào ô tìm để phóng tới)' : ''}</div>` +
         (md.warnings.length ? `<div class="warn"><b>Lưu ý:</b><br>${md.warnings.map(esc).join('<br>')}</div>` : '');
